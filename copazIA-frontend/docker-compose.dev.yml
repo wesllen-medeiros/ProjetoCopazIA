@@ -1,0 +1,30 @@
+services:
+  copazia-frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    image: copazia-frontend:dev
+    container_name: copazia-frontend
+    restart: "no"
+    ports:
+      - "3000:3000"
+    env_file:
+      - ./.env
+    environment:
+      # Dentro do container, localhost é o próprio frontend — não use o valor do .env (http://localhost:3001).
+      NUXT_DEV_API_PROXY: http://copazia-backend:3001
+      NUXT_DEV_COMERCIAL_API_PROXY: http://copazia-comercial:3002
+      CHOKIDAR_USEPOLLING: "true"
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_INTERVAL: "300"
+    volumes:
+      - .:/usr/src/app
+      - /usr/src/app/node_modules
+    networks:
+      - copazia-network
+
+networks:
+  copazia-network:
+    name: copazia-network
+    external: true

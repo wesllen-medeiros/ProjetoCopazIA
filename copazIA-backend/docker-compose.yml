@@ -1,0 +1,70 @@
+services:
+  copazia-postgres:
+    image: postgres:15-alpine
+    container_name: copazia-postgres
+    restart: "no"
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: ${DB_NAME:-copazia}
+    ports:
+      - "5437:5432"
+    volumes:
+      - copazia_postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-schemas.sql:/docker-entrypoint-initdb.d/01-init-schemas.sql:ro
+    networks:
+      - copazia-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_NAME:-copazia}"]
+      interval: 5s
+      timeout: 5s
+      retries: 8
+
+  copazia-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    image: copazia-backend:dev
+    container_name: copazia-backend
+    restart: "no"
+    ports:
+      - "3001:3001"
+    env_file:
+      - ./.env
+    environment:
+      DB_HOST: copazia-postgres
+      DB_PORT: 5432
+      DB_SCHEMA: ${DB_SCHEMA:-core}
+      COPAZIA_STORAGE_LOCAL: "true"
+      COPAZIA_PUBLIC_API_URL: http://localhost:3001
+      COPAZIA_LOCAL_STORAGE_DIR: uploads
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "300"
+    command: npm run start:dev
+    volumes:
+      - .:/usr/src/app
+      - /usr/src/app/node_modules
+    networks:
+      - copazia-network
+    depends_on:
+      copazia-postgres:
+        condition: service_healthy
+
+  adminer:
+    profiles:
+      - devtools
+    image: adminer
+    container_name: copazia-adminer
+    restart: "no"
+    ports:
+      - "8081:8080"
+    networks:
+      - copazia-network
+
+volumes:
+  copazia_postgres_data:
+
+networks:
+  copazia-network:
+    name: copazia-network

@@ -1,0 +1,10 @@
+node_modules
+.nuxt
+.output
+.nitro
+.cache
+.git
+.env
+*.log
+README.md
+docker-compose*.yml

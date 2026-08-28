@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# =============================================================================
+# Deploy — copazIA-frontend (Nuxt generate + Nginx) → Cloud Run
+# Projeto GCP: copazai  |  Conta: wesllenmedeiros10@gmail.com
+#
+# O Nginx encaminha /api → copazia-backend e /api-comercial → copazia-comercial.
+# Suba os dois backends antes (ou passe API_UPSTREAM / COMERCIAL_API_UPSTREAM).
+#
+#   ./cloud-run/deploy-copazia-frontend.sh
+#   ./cloud-run/deploy-copazia-frontend.sh menu
+# =============================================================================
+
+PROJECT_ID="${PROJECT_ID:-copazai}"
+REGION="${REGION:-us-east1}"
+SERVICE_NAME="${SERVICE_NAME:-copazia-frontend}"
+AR_REPOSITORY="${AR_REPOSITORY:-copazia}"
+IMAGE_NAME="${IMAGE_NAME:-copazia-frontend}"
+IMAGE_TAG="${IMAGE_TAG:-$(date +%Y%m%d-%H%M%S)}"
+API_UPSTREAM="${API_UPSTREAM:-}"
+COMERCIAL_API_UPSTREAM="${COMERCIAL_API_UPSTREAM:-}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF="$(basename "${BASH_SOURCE[0]}")"
+APP_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+IMAGE_URI="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPOSITORY}/${IMAGE_NAME}:${IMAGE_TAG}"
+
+if [[ "${1:-}" == "menu" ]]; then
+  DEPLOY_MENU=1
+  shift
+fi
+
+echo "==> Deploy copazia-frontend to Cloud Run"
+echo "PROJECT_ID:   ${PROJECT_ID}"
+echo "REGION:       ${REGION}"
+echo "SERVICE_NAME: ${SERVICE_NAME}"
+echo "IMAGE_URI:    ${IMAGE_URI}"
+
+require_cmd() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "ERROR: comando obrigatório não encontrado: $1"
+    exit 1
+  fi
+}
+
+ensure_gcloud_auth() {
+  require_cmd gcloud
+  if [[ "${DEPLOY_OPEN_GCLOUD_LOGIN:-}" == "1" ]]; then
+    gcloud auth login
+  fi
+  local acc
+  acc="$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null || true)"
+  if [[ -z "${acc}" ]]; then
+    echo "ERROR: nenhuma conta gcloud ativa. Rode: gcloud auth login"
+    exit 1
+  fi
+  echo "Conta gcloud ativa: ${acc}"
+  if ! gcloud auth print-access-token >/dev/null 2>&1; then
+    echo "ERROR: sessão gcloud expirada. Rode: gcloud auth login"
+    exit 1
+  fi
+}
+
+deploy_menu_loop() {
+  require_cmd gcloud
+  while true; do
+    cat <<EOF
+
+=== ${SELF} ===
+1) Login no Google Cloud (gcloud auth login)
+2) Definir projeto (${PROJECT_ID})
+3) Continuar: executar deploy (build + Cloud Run)
+4) Sair
+
+EOF
+    read -r -p "Opção [1-4]: " _menu_choice
+    case "${_menu_choice}" in
+      1) gcloud auth login ;;
+      2) gcloud config set project "${PROJECT_ID}" ;;
+      3) return 0 ;;
+      4) exit 0 ;;
+      *) echo "Opção inválida." ;;
+    esac
+  done
+}
+
+cleanup() {
+  [[ -n "${TMP_CLOUDBUILD:-}" && -f "${TMP_CLOUDBUILD}" ]] && rm -f "${TMP_CLOUDBUILD}"
+  [[ -n "${TMP_BUILD_LOG:-}" && -f "${TMP_BUILD_LOG}" ]] && rm -f "${TMP_BUILD_LOG}"
+}
+trap cleanup EXIT
+
+build_with_cloud_build() {
+  echo "==> Build via Cloud Build..."
+  TMP_CLOUDBUILD="$(mktemp)"
+  cat > "${TMP_CLOUDBUILD}" <<EOF
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [build, -f, Dockerfile, --target, production, -t, ${IMAGE_URI}, .]
+images:
+  - ${IMAGE_URI}
+options:
+  machineType: E2_HIGHCPU_8
+EOF
+  TMP_BUILD_LOG="$(mktemp)"
+  if gcloud builds submit "${APP_ROOT}" --config "${TMP_CLOUDBUILD}" 2>&1 | tee "${TMP_BUILD_LOG}"; then
+    return 0
+  fi
+  if grep -Eq "PERMISSION_DENIED|storage\\.objects\\.get access|Permission 'storage\\.objects\\.get' denied|INVALID_ARGUMENT: could not resolve source" "${TMP_BUILD_LOG}"; then
+    echo "WARN: Cloud Build sem permissão. Fallback para Docker local..."
+    return 1
+  fi
+  echo "ERROR: Cloud Build falhou."
+  exit 1
+}
+
+build_with_local_docker() {
+  require_cmd docker
+  gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+  docker build -f "${APP_ROOT}/Dockerfile" --target production -t "${IMAGE_URI}" "${APP_ROOT}"
+  docker push "${IMAGE_URI}"
+}
+
+run_url() {
+  gcloud run services describe "$1" --region "${REGION}" --project "${PROJECT_ID}" --format='value(status.url)' 2>/dev/null || true
+}
+
+strip_slash() {
+  local u="${1:-}"
+  echo "${u%/}"
+}
+
+resolve_upstreams() {
+  if [[ -z "${API_UPSTREAM}" ]]; then
+    API_UPSTREAM="$(strip_slash "$(run_url copazia-backend)")"
+  fi
+  if [[ -z "${COMERCIAL_API_UPSTREAM}" ]]; then
+    COMERCIAL_API_UPSTREAM="$(strip_slash "$(run_url copazia-comercial)")"
+  fi
+}
+
+if [[ "${DEPLOY_MENU:-}" == "1" ]]; then
+  deploy_menu_loop
+fi
+
+ensure_gcloud_auth
+gcloud config set project "${PROJECT_ID}" >/dev/null
+resolve_upstreams
+
+echo "API_UPSTREAM:            ${API_UPSTREAM:-<ausente>}"
+echo "COMERCIAL_API_UPSTREAM:  ${COMERCIAL_API_UPSTREAM:-<ausente>}"
+
+if [[ -z "${API_UPSTREAM}" ]]; then
+  echo "ERROR: copazia-backend não encontrado. Faça o deploy do backend primeiro ou defina API_UPSTREAM."
+  exit 1
+fi
+if [[ -z "${COMERCIAL_API_UPSTREAM}" ]]; then
+  echo "WARN: copazia-comercial não encontrado. /api-comercial ficará quebrado até o próximo deploy."
+  COMERCIAL_API_UPSTREAM="${API_UPSTREAM}"
+fi
+
+echo "==> Habilitando APIs..."
+gcloud services enable \
+  run.googleapis.com \
+  cloudbuild.googleapis.com \
+  artifactregistry.googleapis.com
+
+echo "==> Artifact Registry..."
+if ! gcloud artifacts repositories describe "${AR_REPOSITORY}" --location "${REGION}" >/dev/null 2>&1; then
+  gcloud artifacts repositories create "${AR_REPOSITORY}" \
+    --repository-format=docker \
+    --location "${REGION}" \
+    --description="CopazIA Docker images"
+fi
+
+if ! build_with_cloud_build; then
+  build_with_local_docker
+fi
+
+ENV_VARS="API_UPSTREAM=${API_UPSTREAM},COMERCIAL_API_UPSTREAM=${COMERCIAL_API_UPSTREAM},NODE_ENV=production"
+
+echo "==> Deploy Cloud Run (porta 80 = Nginx)..."
+gcloud run deploy "${SERVICE_NAME}" \
+  --image "${IMAGE_URI}" \
+  --region "${REGION}" \
+  --platform managed \
+  --allow-unauthenticated \
+  --port 80 \
+  --cpu 1 \
+  --memory 512Mi \
+  --min-instances 0 \
+  --max-instances 10 \
+  --timeout 60 \
+  --set-env-vars "${ENV_VARS}"
+
+SERVICE_URL="$(run_url "${SERVICE_NAME}")"
+
+if [[ -n "${SERVICE_URL}" ]]; then
+  echo "==> Atualizando CORS/FRONTEND_URL nos backends..."
+  gcloud run services update copazia-backend \
+    --region "${REGION}" \
+    --project "${PROJECT_ID}" \
+    --update-env-vars "FRONTEND_URL=${SERVICE_URL},CORS_ORIGINS=${SERVICE_URL},COPAZIA_PUBLIC_API_URL=${SERVICE_URL}" \
+    >/dev/null 2>&1 || echo "WARN: não foi possível atualizar copazia-backend (ainda não existe?)."
+  gcloud run services update copazia-comercial \
+    --region "${REGION}" \
+    --project "${PROJECT_ID}" \
+    --update-env-vars "CORS_ORIGINS=${SERVICE_URL}" \
+    >/dev/null 2>&1 || echo "WARN: não foi possível atualizar copazia-comercial (ainda não existe?)."
+fi
+
+echo ""
+echo "SUCCESS: ${SERVICE_NAME}"
+echo "Service URL: ${SERVICE_URL}"
+echo "Image:       ${IMAGE_URI}"
+echo "API proxy:   ${API_UPSTREAM}"
+echo "Comercial:   ${COMERCIAL_API_UPSTREAM}"

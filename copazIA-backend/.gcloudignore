@@ -1,0 +1,13 @@
+.git
+.gitignore
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+uploads
+*.log
+.vscode
+.idea
+cloud-run/env.yaml

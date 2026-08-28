@@ -1,0 +1,36 @@
+{
+  "name": "copazia-frontend",
+  "version": "1.0.0",
+  "description": "Frontend CopazIA — Nuxt 4, desacoplado do backend, Docker em modo produção.",
+  "author": "CopazIA Core Team",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "nuxt build",
+    "dev": "nuxt dev --host 0.0.0.0 --port 3000",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "docker:prod": "docker compose up --build",
+    "docker:dev": "docker compose -f docker-compose.dev.yml up --build",
+    "docker:watch": "docker compose -f docker-compose.dev.yml up --build",
+    "docker:rebuild": "docker compose -f docker-compose.dev.yml up --build --force-recreate",
+    "docker:stop": "docker compose -f docker-compose.dev.yml down",
+    "docker:logs": "docker compose -f docker-compose.dev.yml logs -f",
+    "deploy:prod": "bash cloud-run/deploy-copazia-frontend.sh"
+  },
+  "dependencies": {
+    "echarts": "^5.6.0",
+    "nuxt": "^4.1.2",
+    "vue": "^3.5.21",
+    "vue-echarts": "^7.0.3",
+    "vue-router": "^4.5.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2"
+  }
+}

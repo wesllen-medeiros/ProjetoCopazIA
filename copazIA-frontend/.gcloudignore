@@ -1,0 +1,15 @@
+.git
+.gitignore
+node_modules
+.nuxt
+.output
+.nitro
+.cache
+dist
+.env
+.env.*
+!.env.example
+*.log
+.vscode
+.idea
+cloud-run/env.yaml

@@ -1,0 +1,23 @@
+services:
+  copazia-frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    image: copazia-frontend:prod
+    container_name: copazia-frontend
+    restart: "no"
+    ports:
+      - "3000:80"
+    env_file:
+      - ./.env
+    environment:
+      API_UPSTREAM: ${API_UPSTREAM:-http://copazia-backend:3001}
+      COMERCIAL_API_UPSTREAM: ${COMERCIAL_API_UPSTREAM:-http://copazia-comercial:3002}
+    networks:
+      - copazia-network
+
+networks:
+  copazia-network:
+    name: copazia-network
+    external: true
