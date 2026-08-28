@@ -25,6 +25,11 @@ export class SessaoCopaziaGuard implements CanActivate {
       if (status === 401 || status === 403) {
         throw new UnauthorizedException('Sessão inválida ou expirada.');
       }
+      if (status === 429) {
+        throw new ServiceUnavailableException(
+          'O copazIA-backend recusou a validação da sessão por excesso de pedidos. Tente de novo em instantes.',
+        );
+      }
       throw new ServiceUnavailableException(
         'Não foi possível validar a sessão no copazIA-backend.',
       );

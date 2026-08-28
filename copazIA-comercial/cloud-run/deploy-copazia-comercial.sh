@@ -17,7 +17,9 @@ SERVICE_NAME="${SERVICE_NAME:-copazia-comercial}"
 AR_REPOSITORY="${AR_REPOSITORY:-copazia}"
 IMAGE_NAME="${IMAGE_NAME:-copazia-comercial}"
 IMAGE_TAG="${IMAGE_TAG:-$(date +%Y%m%d-%H%M%S)}"
-CLOUDSQL_INSTANCE="${CLOUDSQL_INSTANCE:-}"
+CLOUDSQL_INSTANCE="${CLOUDSQL_INSTANCE:-copazai:us-east1:copazia-db}"
+DB_PASSWORD_SECRET_NAME="${DB_PASSWORD_SECRET_NAME:-copazia-db-password}"
+SKIP_BUILD="${SKIP_BUILD:-0}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SELF="$(basename "${BASH_SOURCE[0]}")"
@@ -35,7 +37,7 @@ echo "PROJECT_ID:        ${PROJECT_ID}"
 echo "REGION:            ${REGION}"
 echo "SERVICE_NAME:      ${SERVICE_NAME}"
 echo "IMAGE_URI:         ${IMAGE_URI}"
-echo "CLOUDSQL_INSTANCE: ${CLOUDSQL_INSTANCE:-<não definido>}"
+echo "CLOUDSQL_INSTANCE: ${CLOUDSQL_INSTANCE}"
 
 require_cmd() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -159,11 +161,12 @@ gcloud services enable \
   run.googleapis.com \
   cloudbuild.googleapis.com \
   artifactregistry.googleapis.com \
-  sqladmin.googleapis.com
+  sqladmin.googleapis.com \
+  secretmanager.googleapis.com
 
 PROJECT_NUMBER="$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')"
 CR_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
-for role in roles/cloudsql.client; do
+for role in roles/cloudsql.client roles/secretmanager.secretAccessor; do
   gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
     --member="serviceAccount:${CR_SA}" \
     --role="${role}" \
@@ -180,12 +183,17 @@ if ! gcloud artifacts repositories describe "${AR_REPOSITORY}" --location "${REG
     --description="CopazIA Docker images"
 fi
 
-if ! build_with_cloud_build; then
-  build_with_local_docker
+if [[ "${SKIP_BUILD}" != "1" ]]; then
+  if ! build_with_cloud_build; then
+    build_with_local_docker
+  fi
+else
+  echo "==> SKIP_BUILD=1 — reutilizando imagem ${IMAGE_URI}"
 fi
 
 BACKEND_URL="$(run_url copazia-backend)"
 FRONTEND_URL="$(run_url copazia-frontend)"
+DB_USERNAME="${DB_USERNAME:-postgres}"
 
 DEPLOY_ARGS=(
   --image "${IMAGE_URI}"
@@ -198,6 +206,7 @@ DEPLOY_ARGS=(
   --min-instances 0
   --max-instances 10
   --timeout 300
+  --cpu-boost
 )
 
 if [[ -n "${CLOUDSQL_INSTANCE}" ]]; then
@@ -208,18 +217,26 @@ else
   DB_HOST_DEFAULT="${DB_HOST:-}"
 fi
 
-UPDATE_VARS="NODE_ENV=production,DB_SCHEMA=comercial,DB_NAME=copazia,DB_PORT=5432,TYPEORM_SYNC=false"
+UPDATE_VARS="NODE_ENV=production,DB_SCHEMA=comercial,DB_NAME=copazia,DB_PORT=5432,DB_USERNAME=${DB_USERNAME},TYPEORM_SYNC=true"
 [[ -n "${DB_HOST_DEFAULT}" ]] && UPDATE_VARS+=",DB_HOST=${DB_HOST_DEFAULT}"
-[[ -n "${DB_USERNAME:-}" ]] && UPDATE_VARS+=",DB_USERNAME=${DB_USERNAME}"
-[[ -n "${DB_PASSWORD:-}" ]] && UPDATE_VARS+=",DB_PASSWORD=${DB_PASSWORD}"
 [[ -n "${BACKEND_URL}" ]] && UPDATE_VARS+=",COPAZIA_API_URL=${BACKEND_URL}"
 [[ -n "${FRONTEND_URL}" ]] && UPDATE_VARS+=",CORS_ORIGINS=${FRONTEND_URL}"
+
+SECRET_PAIRS=()
+if gcloud secrets describe "${DB_PASSWORD_SECRET_NAME}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  SECRET_PAIRS+=("DB_PASSWORD=${DB_PASSWORD_SECRET_NAME}:latest")
+elif [[ -n "${DB_PASSWORD:-}" ]]; then
+  UPDATE_VARS+=",DB_PASSWORD=${DB_PASSWORD}"
+fi
 
 if [[ -f "${ENV_FILE}" ]]; then
   DEPLOY_ARGS+=(--env-vars-file "${ENV_FILE}")
 else
   DEPLOY_ARGS+=(--update-env-vars "${UPDATE_VARS}")
-  echo "NOTA: copie cloud-run/env.yaml.example → cloud-run/env.yaml para secrets persistentes."
+fi
+if [[ ${#SECRET_PAIRS[@]} -gt 0 ]]; then
+  _secret_csv="$(IFS=','; echo "${SECRET_PAIRS[*]}")"
+  DEPLOY_ARGS+=(--update-secrets "${_secret_csv}")
 fi
 
 echo "==> Deploy Cloud Run..."

@@ -22,10 +22,21 @@ export class CopaziaSessaoService {
   }
 
   async obterSessao(authorization: string): Promise<UtilizadorCopazia> {
+    return this.obterSessaoComRetry(authorization, 1);
+  }
+
+  private async obterSessaoComRetry(
+    authorization: string,
+    tentativasRestantes: number,
+  ): Promise<UtilizadorCopazia> {
     const res = await fetch(`${this.urlBase()}/auth/me`, {
       headers: { Authorization: authorization },
       signal: AbortSignal.timeout(8000),
     });
+    if (res.status === 429 && tentativasRestantes > 0) {
+      await new Promise((resolver) => setTimeout(resolver, 800));
+      return this.obterSessaoComRetry(authorization, tentativasRestantes - 1);
+    }
     if (!res.ok) {
       throw Object.assign(new Error('Sessão recusada pelo copazIA-backend'), { status: res.status });
     }
