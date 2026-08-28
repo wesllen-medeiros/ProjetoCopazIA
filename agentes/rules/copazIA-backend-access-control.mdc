@@ -1,0 +1,16 @@
+﻿---
+description: Autorização, IDOR e multi-tenant no copazIA-backend
+globs: CopazIA/copazIA-backend/src/modules/**/*.controller.ts
+alwaysApply: false
+---
+
+# Controlo de acesso (copazIA-backend)
+
+Referência: [CopazIA/.agent/prompts/sec](../CopazIA/.agent/prompts/sec) secção Autorização.
+
+- Por defeito: utilizador só acede a **recursos próprios** ou ao seu tenant; `admin` só com guard explícito.
+- Evitar `GET` listagens globais sem filtro por `usuarioId` / empresa / hierarquia.
+- `PUT`/`PATCH`/`DELETE`: validar ownership **no serviço** (não só ocultar campos no mapper).
+- Não expor CRUD de `agent-config`, empresa ou utilizadores a qualquer JWT autenticado sem papel.
+- `Partial<Entity>` no `@Body()` sem whitelist facilita mass assignment (ex.: `funcao: 'admin'`).
+- Rotas dinâmicas (`:id`): usar pipes (`ParseIntPipe`) e validar existência + permissão.

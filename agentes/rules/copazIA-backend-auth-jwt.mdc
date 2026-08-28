@@ -1,0 +1,16 @@
+﻿---
+description: JWT, Passport e auth HTTP no copazIA-backend
+globs: CopazIA/copazIA-backend/src/modules/auth/**/*.ts
+alwaysApply: false
+---
+
+# Auth / JWT (copazIA-backend)
+
+Referência: [CopazIA/.agent/prompts/sec](../CopazIA/.agent/prompts/sec) secção Autenticação.
+
+- Usar `configService.getOrThrow('JWT_SECRET')` (ou equivalente) em **JwtModule** e **JwtStrategy** — não misturar `process.env` com `ConfigService` de forma inconsistente.
+- Definir expiração curta para access tokens em produção; refresh tokens com armazenamento seguro e rotação se forem introduzidos.
+- Endpoints `/auth/login` e `/auth/register`: DTOs + **rate limiting** (bruteforce / password spraying).
+- Mensagens de erro de login uniformes para reduzir enumeração de contas (equilibrar com UX).
+- Nunca logar tokens ou passwords.
+- Garantir que o payload em `JwtStrategy.validate` corresponde ao que os controllers esperam (`id`, `nomeUsuario`, `funcao`).

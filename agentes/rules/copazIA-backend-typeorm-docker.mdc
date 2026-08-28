@@ -1,0 +1,16 @@
+﻿---
+description: TypeORM, Docker e segredos — copazIA-backend
+globs: CopazIA/copazIA-backend/**/*.{ts,yml,yaml}
+alwaysApply: false
+---
+
+# TypeORM, Docker, env (copazIA-backend)
+
+Referência: [CopazIA/.agent/prompts/sec](../CopazIA/.agent/prompts/sec) secções BD, Docker, variáveis de ambiente.
+
+- `synchronize: true` só é aceitável em desenvolvimento local explícito; produção usa **migrações** e `synchronize: false`.
+- Evitar `query`/`QueryBuilder` com concatenação de strings; usar parâmetros.
+- Dockerfile: **não** copiar `.env` para a imagem; injetar secrets em runtime.
+- `.env` listado no `.gitignore`; nunca commitar credenciais; seeds com `SEED_*` em env (ver [.env.example](../CopazIA/copazIA-backend/.env.example)).
+- `docker-compose`: não expor Adminer/DB à Internet; passwords fortes em equipas partilhadas.
+- Correr `npm audit` periodicamente em CI.

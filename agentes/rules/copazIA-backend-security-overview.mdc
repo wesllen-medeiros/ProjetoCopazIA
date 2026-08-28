@@ -1,0 +1,18 @@
+﻿---
+description: Visão geral de segurança NestJS para copazIA-backend (OWASP, sec prompt)
+globs: CopazIA/copazIA-backend/**/*.ts
+alwaysApply: false
+---
+
+# copazIA-backend — visão de segurança
+
+- Checklist e formato de auditoria completos: [CopazIA/.agent/prompts/sec](../CopazIA/.agent/prompts/sec).
+- Relatório de achados do projeto: [CopazIA/copazIA-backend/SECURITY-AUDIT-REPORT.md](../CopazIA/copazIA-backend/SECURITY-AUDIT-REPORT.md).
+
+Ao alterar este backend:
+
+- Tratar **todo** endpoint como público até prova em contrário (guards + autorização).
+- Não confiar em IDs ou `userId` vindos do cliente (REST ou WebSocket); derivar do token/sessão.
+- Evitar `any` em `@Body()`; preferir DTOs com `class-validator`.
+- Não versionar segredos; usar `ConfigService` / env em runtime.
+- Antes de merge: mentalmente percorrer OWASP Top 10 e multi-tenant para o ficheiro que está a mudar.

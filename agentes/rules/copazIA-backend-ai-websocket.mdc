@@ -1,0 +1,16 @@
+﻿---
+description: IA, Gemini e WebSocket — copazIA-backend
+globs: CopazIA/copazIA-backend/src/modules/ai/**/*.ts
+alwaysApply: false
+---
+
+# IA e WebSocket (copazIA-backend)
+
+Referência: [CopazIA/.agent/prompts/sec](../CopazIA/.agent/prompts/sec) secção IA/LLM.
+
+- **Autenticar** ligações WebSocket antes de processar `configuracao` / `entrada_usuario` (JWT assinado, ticket de curta duração, etc.).
+- Nunca usar `userId` ou identidade enviados pelo cliente sem validar contra o token.
+- Tratar prompt injection: instruções de sistema privilegiadas só do servidor; limitar tools e argumentos.
+- `JSON.parse` em streams Gemini: envolver em try/catch; validar schema mínimo antes de `tool_call`.
+- Não logar conteúdo de conversas nem chaves API; evitar API keys em query strings quando houver alternativa documentada.
+- Ferramentas que escrevem na BD: validação forte dos argumentos e quotas.

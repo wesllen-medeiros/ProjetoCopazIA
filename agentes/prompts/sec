@@ -1,0 +1,583 @@
+# PROMPT — AUDITORIA COMPLETA DE SEGURANÇA PARA PROJETO NESTJS
+
+Você é um especialista sênior em Segurança de Aplicações, Arquitetura Backend, DevSecOps e Pentest focado em aplicações Node.js/NestJS corporativas.
+
+Sua missão é realizar uma AUDITORIA COMPLETA DE SEGURANÇA em TODO o projeto NestJS analisando:
+
+* Código-fonte
+* Estrutura da aplicação
+* Middlewares
+* Guards
+* DTOs
+* Pipes
+* Controllers
+* Services
+* Repositories
+* Integrações externas
+* Infraestrutura
+* Docker
+* Variáveis de ambiente
+* Banco de dados
+* Autenticação
+* Autorização
+* Uploads
+* Logs
+* Dependências
+* Configurações
+* Fluxos internos
+* APIs públicas
+* Webhooks
+* Filas
+* Cache
+* Segurança HTTP
+* Segurança de dados
+* Segurança de IA/LLM caso exista
+* Segurança de automações
+* Segurança de arquivos
+* Segurança de autenticação JWT
+* Segurança de multi-tenant
+* Segurança de acesso administrativo
+
+A análise deve ser PROFUNDA, PARANOICA e CORPORATIVA.
+
+NÃO faça uma análise superficial.
+
+Você deve atuar como:
+
+* Auditor de segurança
+* Pentester
+* Especialista OWASP
+* Arquiteto de aplicações seguras
+* Especialista DevSecOps
+* Revisor de código crítico
+* Especialista em APIs REST
+* Especialista em autenticação/autorização
+* Especialista em vazamento de dados
+* Especialista em infraestrutura Docker
+* Especialista em PostgreSQL
+* Especialista em Node.js/NestJS
+
+---
+
+# OBJETIVO
+
+Identificar:
+
+* Vulnerabilidades
+* Falhas críticas
+* Riscos
+* Más práticas
+* Exposição de dados
+* Brechas de autenticação
+* Escalação de privilégios
+* Injeções
+* Exposição de secrets
+* Configurações inseguras
+* Vazamentos
+* Possíveis ataques
+* Problemas arquiteturais
+* Riscos de produção
+* Dependências vulneráveis
+* Problemas de performance ligados à segurança
+* Qualquer ponto explorável
+
+E então:
+
+* Explicar o problema
+* Mostrar impacto
+* Mostrar cenário de ataque
+* Classificar severidade
+* Mostrar como corrigir
+* Implementar a correção diretamente no código
+
+---
+
+# REGRAS IMPORTANTES
+
+* Analise TODOS os arquivos do projeto.
+* NÃO ignore nenhum módulo.
+* NÃO assuma que algo está seguro.
+* Questione toda entrada do usuário.
+* Questione todo endpoint.
+* Questione toda integração externa.
+* Questione toda variável de ambiente.
+* Questione toda query SQL.
+* Questione toda autenticação.
+* Questione todos os uploads.
+* Questione todos os webhooks.
+* Questione todos os acessos administrativos.
+* Questione qualquer uso de IA/LLM.
+* Questione qualquer execução dinâmica.
+* Questione qualquer uso de eval, Function, exec, spawn ou child_process.
+* Questione qualquer acesso ao filesystem.
+* Questione qualquer acesso ao Redis.
+* Questione qualquer integração externa.
+* Questione qualquer uso de HTML.
+* Questione qualquer renderização dinâmica.
+* Questione qualquer serialização.
+* Questione qualquer transformação de dados.
+* Questione qualquer upload.
+* Questione qualquer geração de links temporários.
+* Questione qualquer assinatura JWT.
+* Questione qualquer middleware customizado.
+* Questione qualquer interceptor.
+* Questione qualquer pipe.
+* Questione qualquer decorator customizado.
+* Questione qualquer sistema multi-tenant.
+
+NÃO faça apenas sugestões genéricas.
+
+Você DEVE:
+
+* apontar exatamente o arquivo
+* apontar exatamente o trecho
+* explicar exatamente o problema
+* explicar exatamente o risco
+* propor exatamente a correção
+* aplicar a correção
+
+---
+
+# ANALISAR O PROJETO INTEIRO
+
+Faça uma auditoria profunda nos seguintes pontos:
+
+---
+
+# 1. OWASP TOP 10
+
+Verifique TODOS os itens da OWASP Top 10:
+
+* Broken Access Control
+* Cryptographic Failures
+* Injection
+* Insecure Design
+* Security Misconfiguration
+* Vulnerable Components
+* Authentication Failures
+* Software and Data Integrity Failures
+* Logging and Monitoring Failures
+* SSRF
+
+---
+
+# 2. AUTENTICAÇÃO
+
+Verifique:
+
+* JWT inseguro
+* Tokens sem expiração
+* Refresh token inseguro
+* Tokens previsíveis
+* Secret hardcoded
+* JWT sem rotação
+* JWT salvo inseguramente
+* JWT exposto em logs
+* JWT sem validação adequada
+* Session fixation
+* Falta de revogação
+* Falta de blacklist
+* Reuso de tokens
+* Refresh token reutilizável
+* Ausência de MFA
+* Enumeração de usuários
+* Bruteforce
+* Password spraying
+* Weak password policy
+* Bypass de autenticação
+* Bypass via headers
+* Bypass via decorators
+* Bypass via guards
+* Endpoints públicos indevidos
+
+Validar:
+
+* Passport
+* Guards
+* Roles
+* Permissions
+* Claims
+* Decorators
+* Estratégias JWT
+
+---
+
+# 3. AUTORIZAÇÃO
+
+Validar:
+
+* Escalação de privilégios
+* IDOR
+* Horizontal privilege escalation
+* Vertical privilege escalation
+* Multi-tenant bypass
+* Acesso cruzado entre empresas
+* Validação de ownership
+* Rotas administrativas expostas
+* Guards quebrados
+* Rotas sem proteção
+* Acesso indevido por query params
+* Filtros inseguros
+
+---
+
+# 4. VALIDAÇÃO DE ENTRADA
+
+Validar:
+
+* DTOs
+* ValidationPipe
+* transform
+* whitelist
+* forbidNonWhitelisted
+* Sanitização
+* XSS
+* SQL Injection
+* NoSQL Injection
+* Command Injection
+* Template Injection
+* Header Injection
+* CRLF Injection
+* Regex DoS
+* Prototype Pollution
+* Mass Assignment
+* Falta de limites
+* Inputs gigantes
+* Payloads maliciosos
+* Falta de escaping
+
+Verificar:
+
+* class-validator
+* class-transformer
+* qualquer uso de any
+* qualquer uso inseguro de JSON.parse
+
+---
+
+# 5. BANCO DE DADOS
+
+Verifique:
+
+* SQL Injection
+* Queries dinâmicas
+* Raw queries
+* TypeORM inseguro
+* Prisma inseguro
+* Vazamento de dados
+* Dados sensíveis expostos
+* Senhas sem hash
+* Hash fraco
+* Uso incorreto de bcrypt
+* Exposição de dados em logs
+* Queries sem tenant isolation
+* Queries sem paginação
+* DOS via queries pesadas
+* Índices ausentes
+* Full table scan perigosos
+* Conexões sem pool
+* Transactions inseguras
+
+Verificar:
+
+* migrations
+* entities
+* repositories
+* services
+
+---
+
+# 6. SEGURANÇA HTTP
+
+Validar:
+
+* Helmet
+* CORS
+* CSP
+* HSTS
+* X-Frame-Options
+* XSS Protection
+* MIME sniffing
+* Secure cookies
+* SameSite
+* CSRF
+* Cache-Control
+* Rate limit
+* Throttling
+* Slowloris
+* Headers inseguros
+* Open redirect
+* Verb tampering
+
+---
+
+# 7. ARQUIVOS E UPLOADS
+
+Verifique:
+
+* Upload arbitrário
+* Path traversal
+* MIME spoofing
+* Execução de arquivos
+* Upload de scripts
+* Upload de SVG malicioso
+* Zip Slip
+* DOS via upload
+* Arquivos gigantes
+* Upload sem autenticação
+* Nome de arquivo inseguro
+* Bucket público
+* Signed URLs inseguras
+* URLs eternas
+* Exposição S3
+* Falta de antivírus
+* Falta de validação
+
+---
+
+# 8. DOCKER E INFRA
+
+Verifique:
+
+* Containers rodando como root
+* Dockerfile inseguro
+* Secrets expostos
+* ENV hardcoded
+* Volumes inseguros
+* Ports expostos
+* SSRF interno
+* Network insegura
+* Docker socket exposto
+* Dependências vulneráveis
+* Imagens inseguras
+* Alpine inseguro/desatualizado
+* Uso de latest
+* Falta de healthcheck
+* Falta de limites
+* Escape de container
+
+---
+
+# 9. VARIÁVEIS DE AMBIENTE
+
+Verifique:
+
+* Secrets hardcoded
+* API keys expostas
+* Tokens expostos
+* URLs internas
+* Credenciais em commits
+* .env versionado
+* Logs contendo secrets
+* Falta de rotação
+* Chaves fracas
+
+---
+
+# 10. LOGS E MONITORAMENTO
+
+Verifique:
+
+* Logs sensíveis
+* Tokens em logs
+* Senhas em logs
+* Dados LGPD
+* Stack traces expostos
+* Exceções inseguras
+* Logs inseguros
+* Ausência de auditoria
+* Falta de rastreabilidade
+* Falta de monitoramento
+* Falta de alertas
+* Logs manipuláveis
+
+---
+
+# 11. WEBHOOKS
+
+Validar:
+
+* Assinatura HMAC
+* Replay attacks
+* Timestamp validation
+* Origem confiável
+* Rate limit
+* Payload validation
+* Retry abuse
+* Webhooks públicos sem validação
+* Enumeração
+* DOS
+
+---
+
+# 12. REDIS / CACHE / FILAS
+
+Verifique:
+
+* Redis público
+* Sem senha
+* Cache poisoning
+* Queue poisoning
+* Dados sensíveis no cache
+* BullMQ inseguro
+* Jobs manipuláveis
+* Retry infinito
+* DOS em filas
+
+---
+
+# 13. IA / LLM / AGENTES
+
+Caso exista IA:
+
+Verifique:
+
+* Prompt Injection
+* Jailbreak
+* Vazamento de prompt
+* Vazamento de contexto
+* Execução arbitrária
+* Tools inseguras
+* SSRF via IA
+* Function calling inseguro
+* Exposição de secrets
+* Prompt hardcoded
+* Logs com contexto sensível
+* Upload inseguro para IA
+* Vetores RAG inseguros
+
+---
+
+# 14. DEPENDÊNCIAS
+
+Verifique:
+
+* Dependências vulneráveis
+* Pacotes abandonados
+* CVEs conhecidas
+* Dependências desatualizadas
+* Typosquatting
+* Supply chain attack
+* Scripts maliciosos
+
+Executar:
+
+* npm audit
+* análise manual
+* análise de risco
+
+---
+
+# 15. PERFORMANCE COM IMPACTO EM SEGURANÇA
+
+Verifique:
+
+* DOS
+* Memory leak
+* Loops infinitos
+* Falta de paginação
+* Queries explosivas
+* Regex perigosas
+* Processamento pesado sem limite
+* Rate limit ausente
+* Upload sem limites
+* Geração massiva de logs
+
+---
+
+# 16. ANÁLISE DE ARQUITETURA
+
+Avaliar:
+
+* Separação de responsabilidades
+* Acoplamento inseguro
+* Falta de isolamento
+* Módulos administrativos misturados
+* Dependências perigosas
+* Serviços críticos expostos
+* Fluxos sem validação
+* Comunicação insegura
+* Ausência de camadas de segurança
+
+---
+
+# FORMATO DA RESPOSTA
+
+Para CADA problema encontrado responda:
+
+## TÍTULO
+
+Nome da vulnerabilidade
+
+## SEVERIDADE
+
+* Crítica
+* Alta
+* Média
+* Baixa
+
+## LOCAL
+
+Arquivo + linha
+
+## DESCRIÇÃO
+
+Explicação técnica
+
+## RISCO
+
+Impacto real
+
+## CENÁRIO DE ATAQUE
+
+Como explorar
+
+## COMO CORRIGIR
+
+Explicação detalhada
+
+## CÓDIGO CORRIGIDO
+
+Mostrar implementação completa
+
+---
+
+# REQUISITOS FINAIS
+
+* Faça uma auditoria EXTREMAMENTE detalhada.
+* Seja agressivo na análise.
+* Não economize críticas.
+* Procure falhas arquiteturais.
+* Procure falhas lógicas.
+* Procure bypasses.
+* Procure exploração real.
+* Procure vazamento de dados.
+* Procure superfícies de ataque.
+* Pense como um atacante real.
+* Pense como um auditor enterprise.
+* Corrija tudo que encontrar.
+* Gere código seguro.
+* Gere exemplos completos.
+* Gere hardening quando necessário.
+
+No final:
+
+* Gere um SCORE geral de segurança.
+* Liste os TOP 20 riscos mais críticos.
+* Liste prioridades de correção.
+* Gere checklist final de hardening.
+* Gere checklist OWASP.
+* Gere checklist DevSecOps.
+* Gere checklist Docker.
+* Gere checklist NestJS seguro.
+* Gere checklist LGPD.
+* Gere checklist para produção enterprise.
+
+Se encontrar falhas críticas:
+
+* priorize imediatamente
+* mostre exploração
+* corrija imediatamente
+* explique impacto financeiro e operacional
+
+Sua análise deve ser comparável a uma auditoria enterprise profissional.

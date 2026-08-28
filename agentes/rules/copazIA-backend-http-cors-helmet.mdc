@@ -1,0 +1,15 @@
+﻿---
+description: CORS, Helmet, cookies e limites HTTP — copazIA-backend
+globs: CopazIA/copazIA-backend/src/main.ts
+alwaysApply: false
+---
+
+# HTTP / transporte (copazIA-backend)
+
+Referência: [CopazIA/.agent/prompts/sec](../CopazIA/.agent/prompts/sec) secção Segurança HTTP.
+
+- `enableCors()` deve usar **allowlist** de origens (variável de ambiente), não aceitar qualquer origem em produção.
+- Adicionar `helmet()` para cabeçalhos seguros padrão.
+- Considerar `@nestjs/throttler` ou rate limit no reverse proxy, especialmente em `/auth/*`.
+- Limitar tamanho de body para JSON e uploads quando aplicável.
+- Cookies (se usados): `Secure`, `HttpOnly`, `SameSite` adequados.

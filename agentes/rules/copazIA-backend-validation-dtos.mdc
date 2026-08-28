@@ -1,0 +1,15 @@
+﻿---
+description: ValidationPipe, DTOs e entrada no copazIA-backend
+globs: CopazIA/copazIA-backend/src/**/*.ts
+alwaysApply: false
+---
+
+# Validação e DTOs (copazIA-backend)
+
+Referência: [CopazIA/.agent/prompts/sec](../CopazIA/.agent/prompts/sec) secção Validação de entrada.
+
+- Preferir `app.useGlobalValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })` em [main.ts](../CopazIA/copazIA-backend/src/main.ts) quando fizer sentido para a API.
+- Substituir `@Body() x: any` por classes DTO com `class-validator`.
+- `JSON.parse` em dados externos: try/catch, limite de tamanho e validação de forma (ex.: mensagens WS).
+- Evitar regex complexas em input sem limite (ReDoS).
+- Revisar campos sensíveis em entidades TypeORM antes de expor em respostas JSON.
