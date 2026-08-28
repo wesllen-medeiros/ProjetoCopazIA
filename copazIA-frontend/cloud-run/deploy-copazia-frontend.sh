@@ -91,6 +91,27 @@ cleanup() {
 }
 trap cleanup EXIT
 
+ensure_cloud_build_iam() {
+  local acc compute_sa
+  acc="$(gcloud auth list --filter=status:ACTIVE --format='value(account)' | head -n1)"
+  PROJECT_NUMBER="$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')"
+  compute_sa="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+  echo "==> IAM Cloud Build (SA ${compute_sa})"
+  gcloud beta services identity create --service=cloudbuild.googleapis.com --project="${PROJECT_ID}" >/dev/null 2>&1 || true
+  gcloud iam service-accounts add-iam-policy-binding "${compute_sa}" \
+    --project="${PROJECT_ID}" \
+    --member="user:${acc}" \
+    --role="roles/iam.serviceAccountUser" \
+    --quiet >/dev/null
+  for role in roles/cloudbuild.builds.builder roles/artifactregistry.writer roles/storage.admin roles/logging.logWriter; do
+    gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+      --member="serviceAccount:${compute_sa}" \
+      --role="${role}" \
+      --condition=None \
+      --quiet >/dev/null
+  done
+}
+
 build_with_cloud_build() {
   echo "==> Build via Cloud Build..."
   TMP_CLOUDBUILD="$(mktemp)"
@@ -100,7 +121,9 @@ steps:
     args: [build, -f, Dockerfile, --target, production, -t, ${IMAGE_URI}, .]
 images:
   - ${IMAGE_URI}
+serviceAccount: projects/${PROJECT_ID}/serviceAccounts/${PROJECT_NUMBER}-compute@developer.gserviceaccount.com
 options:
+  logging: CLOUD_LOGGING_ONLY
   machineType: E2_HIGHCPU_8
 EOF
   TMP_BUILD_LOG="$(mktemp)"
@@ -156,8 +179,8 @@ if [[ -z "${API_UPSTREAM}" ]]; then
   exit 1
 fi
 if [[ -z "${COMERCIAL_API_UPSTREAM}" ]]; then
-  echo "WARN: copazia-comercial não encontrado. /api-comercial ficará quebrado até o próximo deploy."
-  COMERCIAL_API_UPSTREAM="${API_UPSTREAM}"
+  echo "ERROR: copazia-comercial não encontrado. Faça o deploy do comercial primeiro ou defina COMERCIAL_API_UPSTREAM."
+  exit 1
 fi
 
 echo "==> Habilitando APIs..."
@@ -165,6 +188,7 @@ gcloud services enable \
   run.googleapis.com \
   cloudbuild.googleapis.com \
   artifactregistry.googleapis.com
+ensure_cloud_build_iam
 
 echo "==> Artifact Registry..."
 if ! gcloud artifacts repositories describe "${AR_REPOSITORY}" --location "${REGION}" >/dev/null 2>&1; then
