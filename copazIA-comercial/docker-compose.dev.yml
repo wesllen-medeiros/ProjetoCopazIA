@@ -1,0 +1,36 @@
+services:
+  copazia-comercial:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    image: copazia-comercial:dev
+    container_name: copazia-comercial
+    restart: "no"
+    ports:
+      - "3002:3002"
+    env_file:
+      - ./.env
+    environment:
+      NODE_ENV: development
+      PORT: 3002
+      DB_HOST: copazia-postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-copazia}
+      DB_SCHEMA: ${DB_SCHEMA:-comercial}
+      TYPEORM_SYNC: "true"
+      COPAZIA_API_URL: http://copazia-backend:3001
+      CORS_ORIGINS: http://localhost:3000
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "300"
+    command: npm run start:dev
+    volumes:
+      - .:/usr/src/app
+      - /usr/src/app/node_modules
+    networks:
+      - copazia-network
+
+networks:
+  copazia-network:
+    name: copazia-network
+    external: true

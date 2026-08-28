@@ -1,0 +1,23 @@
+﻿version: '3.8'
+
+services:
+  ms-template:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: copazIA-ms-template
+    restart: "no"
+    ports:
+      - "3003:3000" # Map to avoid conflicts with main backend (3001) and GED (3002)
+    env_file:
+      - ./.env
+    volumes:
+      - .:/usr/src/app
+      - /usr/src/app/node_modules
+    networks:
+      - copazIA-network
+
+networks:
+  copazIA-network:
+    external: true
