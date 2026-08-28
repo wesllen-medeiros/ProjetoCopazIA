@@ -64,7 +64,9 @@ const BACKEND_TABLES = [
             ConfiguracaoPlataforma,
             TokenRedefinicaoSenha,
           ],
-          synchronize: process.env.NODE_ENV !== 'production',
+          synchronize:
+            process.env.TYPEORM_SYNC === 'true' ||
+            process.env.NODE_ENV !== 'production',
         };
         await ensurePostgresSchema({
           host: options.host,

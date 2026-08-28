@@ -19,14 +19,26 @@ SERVICE_NAME="${SERVICE_NAME:-copazia-backend}"
 AR_REPOSITORY="${AR_REPOSITORY:-copazia}"
 IMAGE_NAME="${IMAGE_NAME:-copazia-backend}"
 IMAGE_TAG="${IMAGE_TAG:-$(date +%Y%m%d-%H%M%S)}"
-CLOUDSQL_INSTANCE="${CLOUDSQL_INSTANCE:-}"
+CLOUDSQL_INSTANCE="${CLOUDSQL_INSTANCE:-copazai:us-east1:copazia-db}"
 GCS_BUCKET_NAME="${GCS_BUCKET_NAME:-copazia-uploads}"
+JWT_SECRET_NAME="${JWT_SECRET_NAME:-copazia-jwt-secret}"
+DB_PASSWORD_SECRET_NAME="${DB_PASSWORD_SECRET_NAME:-copazia-db-password}"
+SKIP_BUILD="${SKIP_BUILD:-0}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SELF="$(basename "${BASH_SOURCE[0]}")"
 APP_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ENV_FILE="${SCRIPT_DIR}/env.yaml"
-IMAGE_URI="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPOSITORY}/${IMAGE_NAME}:${IMAGE_TAG}"
+if [[ "${SKIP_BUILD}" == "1" ]]; then
+  CURRENT_IMAGE="$(gcloud run services describe "${SERVICE_NAME}" --region "${REGION}" --project "${PROJECT_ID}" --format='value(spec.template.spec.containers[0].image)' 2>/dev/null || true)"
+  if [[ -z "${CURRENT_IMAGE}" ]]; then
+    echo "ERROR: SKIP_BUILD=1 mas o serviço ainda não tem imagem. Rode um deploy completo."
+    exit 1
+  fi
+  IMAGE_URI="${CURRENT_IMAGE}"
+else
+  IMAGE_URI="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPOSITORY}/${IMAGE_NAME}:${IMAGE_TAG}"
+fi
 
 if [[ "${1:-}" == "menu" ]]; then
   DEPLOY_MENU=1
@@ -39,7 +51,7 @@ echo "REGION:            ${REGION}"
 echo "SERVICE_NAME:      ${SERVICE_NAME}"
 echo "AR_REPOSITORY:     ${AR_REPOSITORY}"
 echo "IMAGE_URI:         ${IMAGE_URI}"
-echo "CLOUDSQL_INSTANCE: ${CLOUDSQL_INSTANCE:-<não definido — crie a instância e exporte CLOUDSQL_INSTANCE>}"
+echo "CLOUDSQL_INSTANCE: ${CLOUDSQL_INSTANCE}"
 echo "GCS_BUCKET_NAME:   ${GCS_BUCKET_NAME}"
 
 require_cmd() {
@@ -96,6 +108,26 @@ cleanup() {
 }
 trap cleanup EXIT
 
+ensure_cloud_build_iam() {
+  local acc compute_sa
+  acc="$(gcloud auth list --filter=status:ACTIVE --format='value(account)' | head -n1)"
+  compute_sa="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+  echo "==> IAM Cloud Build (SA ${compute_sa})"
+  gcloud beta services identity create --service=cloudbuild.googleapis.com --project="${PROJECT_ID}" >/dev/null 2>&1 || true
+  gcloud iam service-accounts add-iam-policy-binding "${compute_sa}" \
+    --project="${PROJECT_ID}" \
+    --member="user:${acc}" \
+    --role="roles/iam.serviceAccountUser" \
+    --quiet >/dev/null
+  for role in roles/cloudbuild.builds.builder roles/artifactregistry.writer roles/storage.admin roles/logging.logWriter; do
+    gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+      --member="serviceAccount:${compute_sa}" \
+      --role="${role}" \
+      --condition=None \
+      --quiet >/dev/null
+  done
+}
+
 build_with_cloud_build() {
   echo "==> Build via Cloud Build..."
   TMP_CLOUDBUILD="$(mktemp)"
@@ -105,6 +137,9 @@ steps:
     args: [build, -f, Dockerfile, --target, production, -t, ${IMAGE_URI}, .]
 images:
   - ${IMAGE_URI}
+serviceAccount: projects/${PROJECT_ID}/serviceAccounts/${PROJECT_NUMBER}-compute@developer.gserviceaccount.com
+options:
+  logging: CLOUD_LOGGING_ONLY
 EOF
   TMP_BUILD_LOG="$(mktemp)"
   if gcloud builds submit "${APP_ROOT}" --config "${TMP_CLOUDBUILD}" 2>&1 | tee "${TMP_BUILD_LOG}"; then
@@ -155,6 +190,7 @@ for role in roles/secretmanager.secretAccessor roles/cloudsql.client roles/stora
     --condition=None \
     --quiet >/dev/null
 done
+ensure_cloud_build_iam
 
 if ! gcloud storage buckets describe "gs://${GCS_BUCKET_NAME}" >/dev/null 2>&1; then
   echo "==> Criando bucket GCS ${GCS_BUCKET_NAME}..."
@@ -171,11 +207,16 @@ if ! gcloud artifacts repositories describe "${AR_REPOSITORY}" --location "${REG
     --description="CopazIA Docker images"
 fi
 
-if ! build_with_cloud_build; then
-  build_with_local_docker
+if [[ "${SKIP_BUILD}" != "1" ]]; then
+  if ! build_with_cloud_build; then
+    build_with_local_docker
+  fi
+else
+  echo "==> SKIP_BUILD=1 — reutilizando imagem ${IMAGE_URI}"
 fi
 
 FRONTEND_URL="$(run_url copazia-frontend)"
+DB_USERNAME="${DB_USERNAME:-postgres}"
 DEPLOY_ARGS=(
   --image "${IMAGE_URI}"
   --region "${REGION}"
@@ -187,6 +228,7 @@ DEPLOY_ARGS=(
   --min-instances 0
   --max-instances 10
   --timeout 300
+  --cpu-boost
 )
 
 if [[ -n "${CLOUDSQL_INSTANCE}" ]]; then
@@ -194,22 +236,33 @@ if [[ -n "${CLOUDSQL_INSTANCE}" ]]; then
   DB_HOST_DEFAULT="/cloudsql/${CLOUDSQL_INSTANCE}"
 else
   echo "WARN: CLOUDSQL_INSTANCE vazio — Cloud Run não montará o socket do Postgres."
-  echo "      Ex.: CLOUDSQL_INSTANCE=copazai:us-east1:copazia-db $0"
   DB_HOST_DEFAULT="${DB_HOST:-}"
 fi
 
-UPDATE_VARS="NODE_ENV=production,PORT=3001,DB_SCHEMA=core,DB_NAME=copazia,DB_PORT=5432,JWT_EXPIRES_IN=30d,ALLOW_PUBLIC_REGISTER=false,COPAZIA_STORAGE_LOCAL=false,GCS_BUCKET_NAME=${GCS_BUCKET_NAME}"
+UPDATE_VARS="NODE_ENV=production,DB_SCHEMA=core,DB_NAME=copazia,DB_PORT=5432,DB_USERNAME=${DB_USERNAME},TYPEORM_SYNC=true,JWT_EXPIRES_IN=30d,ALLOW_PUBLIC_REGISTER=false,COPAZIA_STORAGE_LOCAL=false,GCS_BUCKET_NAME=${GCS_BUCKET_NAME}"
 [[ -n "${DB_HOST_DEFAULT}" ]] && UPDATE_VARS+=",DB_HOST=${DB_HOST_DEFAULT}"
-[[ -n "${DB_USERNAME:-}" ]] && UPDATE_VARS+=",DB_USERNAME=${DB_USERNAME}"
-[[ -n "${DB_PASSWORD:-}" ]] && UPDATE_VARS+=",DB_PASSWORD=${DB_PASSWORD}"
-[[ -n "${JWT_SECRET:-}" ]] && UPDATE_VARS+=",JWT_SECRET=${JWT_SECRET}"
 [[ -n "${FRONTEND_URL}" ]] && UPDATE_VARS+=",FRONTEND_URL=${FRONTEND_URL},CORS_ORIGINS=${FRONTEND_URL},COPAZIA_PUBLIC_API_URL=${FRONTEND_URL}"
+
+SECRET_PAIRS=()
+if gcloud secrets describe "${JWT_SECRET_NAME}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  SECRET_PAIRS+=("JWT_SECRET=${JWT_SECRET_NAME}:latest")
+elif [[ -n "${JWT_SECRET:-}" ]]; then
+  UPDATE_VARS+=",JWT_SECRET=${JWT_SECRET}"
+fi
+if gcloud secrets describe "${DB_PASSWORD_SECRET_NAME}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  SECRET_PAIRS+=("DB_PASSWORD=${DB_PASSWORD_SECRET_NAME}:latest")
+elif [[ -n "${DB_PASSWORD:-}" ]]; then
+  UPDATE_VARS+=",DB_PASSWORD=${DB_PASSWORD}"
+fi
 
 if [[ -f "${ENV_FILE}" ]]; then
   DEPLOY_ARGS+=(--env-vars-file "${ENV_FILE}")
 else
   DEPLOY_ARGS+=(--update-env-vars "${UPDATE_VARS}")
-  echo "NOTA: copie cloud-run/env.yaml.example → cloud-run/env.yaml para secrets persistentes."
+fi
+if [[ ${#SECRET_PAIRS[@]} -gt 0 ]]; then
+  _secret_csv="$(IFS=','; echo "${SECRET_PAIRS[*]}")"
+  DEPLOY_ARGS+=(--update-secrets "${_secret_csv}")
 fi
 
 echo "==> Deploy Cloud Run..."
