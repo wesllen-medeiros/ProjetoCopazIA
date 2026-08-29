@@ -1,5 +1,5 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
-import type { TipoPeriodo } from '../../../common/periodo';
+import type { TipoPeriodoImportacao } from '../../../common/periodo';
 
 export type ErroImportacaoLinha = {
   linha: number;
@@ -15,7 +15,7 @@ export class ImportacaoFaturamento {
   nomeArquivo: string;
 
   @Column({ length: 8 })
-  tipoPeriodo: TipoPeriodo;
+  tipoPeriodo: TipoPeriodoImportacao;
 
   @Column()
   ano: number;
@@ -24,7 +24,7 @@ export class ImportacaoFaturamento {
   mes: number | null;
 
   @Index()
-  @Column({ length: 16 })
+  @Column({ length: 32 })
   competencia: string;
 
   @Column({ type: 'date', nullable: true })
@@ -44,6 +44,10 @@ export class ImportacaoFaturamento {
 
   @Column({ default: 0 })
   erros: number;
+
+  /** SHA-256 canônico das linhas de negócio; impede reimportar o mesmo conteúdo. */
+  @Column({ length: 64, default: '' })
+  planilhaHash: string;
 
   @Column({ type: 'jsonb', default: [] })
   errosDetalhe: ErroImportacaoLinha[];

@@ -76,6 +76,7 @@ aside {
 
 .marca {
   margin-bottom: 28px;
+  padding: 0 12px;
 }
 
 .marca img {

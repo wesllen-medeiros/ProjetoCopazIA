@@ -175,6 +175,13 @@ header {
   flex-shrink: 0;
 }
 
+/* Em modulos, alinha o simbolo da marca com a coluna da sidebar: quando
+   recolhida os icones ficam centrados aos 40px e o simbolo ocupa os
+   primeiros ~36px do logo, entao a moldura precisa comecar em ~22px. */
+header.em-modulo {
+  padding-left: 22px;
+}
+
 .logo {
   display: flex;
   align-items: center;
@@ -475,7 +482,8 @@ header {
 }
 
 @media (max-width: 768px) {
-  header {
+  header,
+  header.em-modulo {
     padding: 0.75rem 1rem;
   }
 

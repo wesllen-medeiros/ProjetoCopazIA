@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MetaVendedoraItem, MetasCompetencia, VendedoraComercial } from '~/types/api'
+import type { MetasFaturamentoMensais, MetaVendedoraItem, MetasCompetencia, VendedoraComercial } from '~/types/api'
 import { MESES_COMPETENCIA, NAV_COMERCIAL } from '~/constants/modulos'
 
 definePageMeta({
@@ -13,14 +13,18 @@ const { requisitarComercial } = useApi()
 const toasts = useToasts()
 const { tipoPeriodo, ano, mes, queryPeriodo, corpoPeriodo } = useCompetenciaComercial('mes')
 
+const anoMetaFaturamento = ref(new Date().getFullYear())
+
 const carregando = ref(true)
 const aSalvar = ref(false)
 const aSalvarMetas = ref(false)
+const aSalvarMetaFaturamento = ref(false)
 const modalAberto = ref(false)
 const aExcluir = ref<VendedoraComercial | null>(null)
 const editandoId = ref<number | null>(null)
 const vendedoras = ref<VendedoraComercial[]>([])
 const metas = ref<MetaVendedoraItem[]>([])
+const metasFaturamento = ref<MetasFaturamentoMensais | null>(null)
 
 const formulario = reactive({
   codigoVendedor: '',
@@ -65,10 +69,16 @@ async function carregarMetas() {
   metas.value = dados.itens
 }
 
+async function carregarMetasFaturamento() {
+  metasFaturamento.value = await requisitarComercial<MetasFaturamentoMensais>('/metas-faturamento', {
+    query: { ano: anoMetaFaturamento.value },
+  })
+}
+
 async function carregar() {
   carregando.value = true
   try {
-    await Promise.all([carregarVendedoras(), carregarMetas()])
+    await Promise.all([carregarVendedoras(), carregarMetas(), carregarMetasFaturamento()])
   } catch (erro) {
     toasts.erro(extrairMensagemErro(erro))
   } finally {
@@ -78,6 +88,10 @@ async function carregar() {
 
 watch([tipoPeriodo, ano, mes], () => {
   void carregarMetas().catch((erro) => toasts.erro(extrairMensagemErro(erro)))
+})
+
+watch(anoMetaFaturamento, () => {
+  void carregarMetasFaturamento().catch((erro) => toasts.erro(extrairMensagemErro(erro)))
 })
 
 onMounted(carregar)
@@ -138,6 +152,27 @@ async function salvarMetas() {
     aSalvarMetas.value = false
   }
 }
+
+async function salvarMetasFaturamento() {
+  aSalvarMetaFaturamento.value = true
+  try {
+    metasFaturamento.value = await requisitarComercial<MetasFaturamentoMensais>('/metas-faturamento', {
+      method: 'PUT',
+      body: {
+        ano: anoMetaFaturamento.value,
+        itens: (metasFaturamento.value?.itens ?? []).map((item) => ({
+          mes: item.mes,
+          metaReais: Number(item.metaReais) || 0,
+        })),
+      },
+    })
+    toasts.sucesso('Metas de faturamento guardadas.')
+  } catch (erro) {
+    toasts.erro(extrairMensagemErro(erro))
+  } finally {
+    aSalvarMetaFaturamento.value = false
+  }
+}
 </script>
 
 <template>
@@ -184,7 +219,44 @@ async function salvarMetas() {
 
     <div class="cabeca metas-cabeca">
       <div>
-        <h2 class="secao">Metas da competência</h2>
+        <h2 class="secao">Metas de faturamento mensal</h2>
+        <p class="subtitulo-pagina">Informe o valor de faturamento total de cada mês para comparar com o realizado no Analytics.</p>
+      </div>
+      <div class="filtros">
+        <label class="campo">
+          <span>Ano</span>
+          <select v-model.number="anoMetaFaturamento">
+            <option v-for="item in anos" :key="item" :value="item">{{ item }}</option>
+          </select>
+        </label>
+        <AppButton :carregando="aSalvarMetaFaturamento" @click="salvarMetasFaturamento">
+          Guardar metas
+        </AppButton>
+      </div>
+    </div>
+
+    <div class="painel meta-faturamento tabela-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Mês</th>
+            <th class="num">Meta de faturamento (R$)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="item in metasFaturamento?.itens ?? []" :key="item.mes">
+            <td>{{ item.rotulo }}</td>
+            <td class="num">
+              <input v-model.number="item.metaReais" type="number" min="0" step="0.01">
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cabeca metas-cabeca">
+      <div>
+        <h2 class="secao">Metas por vendedora</h2>
         <p class="subtitulo-pagina">Usadas para mostrar o % atingido na geração das comissões.</p>
       </div>
       <div class="filtros">
@@ -332,5 +404,9 @@ td input {
   border-radius: 8px;
   padding: 8px 10px;
   text-align: right;
+}
+
+.meta-faturamento {
+  margin-bottom: 8px;
 }
 </style>

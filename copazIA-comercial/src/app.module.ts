@@ -2,11 +2,13 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { CopaziaSessaoModule } from './common/sessao/copazia-sessao.module';
 import { Vendedora } from './modules/vendedoras/entities/vendedora.entity';
 import { MetaVendedora } from './modules/vendedoras/entities/meta-vendedora.entity';
+import { MetaFaturamento } from './modules/vendedoras/entities/meta-faturamento.entity';
 import { Faturamento } from './modules/faturamento/entities/faturamento.entity';
 import { ImportacaoFaturamento } from './modules/faturamento/entities/importacao-faturamento.entity';
 import { Pedido } from './modules/pedidos/entities/pedido.entity';
@@ -19,10 +21,12 @@ import { PedidosModule } from './modules/pedidos/pedidos.module';
 import { ComissoesModule } from './modules/comissoes/comissoes.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { ensurePostgresSchema } from './database/ensure-schema';
+import { garantirIntegridadeImportacao } from './database/garantir-integridade-importacao';
 
 const COMERCIAL_TABLES = [
   'vendedoras',
   'metas_vendedora',
+  'metas_faturamento',
   'faturamentos',
   'importacoes_faturamento',
   'pedidos',
@@ -49,6 +53,7 @@ const COMERCIAL_TABLES = [
           entities: [
             Vendedora,
             MetaVendedora,
+            MetaFaturamento,
             Faturamento,
             ImportacaoFaturamento,
             Pedido,
@@ -68,6 +73,15 @@ const COMERCIAL_TABLES = [
           moveFromPublic: COMERCIAL_TABLES,
         });
         return options;
+      },
+      dataSourceFactory: async (options) => {
+        if (!options) {
+          throw new Error('Opções TypeORM em falta.');
+        }
+        const dataSource = new DataSource(options);
+        await dataSource.initialize();
+        await garantirIntegridadeImportacao(dataSource);
+        return dataSource;
       },
     }),
     CopaziaSessaoModule,

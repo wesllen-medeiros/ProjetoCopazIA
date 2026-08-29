@@ -22,14 +22,25 @@ export function variacaoPercentual(atual: number, anterior: number): number | nu
   return arredondar((atual - anterior) / anterior, 4);
 }
 
+/** Normaliza códigos da planilha (Excel float "123.0", notação científica, espaços). */
+export function normalizarCodigo(texto: string): string {
+  let s = texto.trim();
+  if (!s) return '';
+  if (/^\d+(\.\d+)?e[+-]?\d+$/i.test(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n)) s = Number.isInteger(n) ? String(n) : String(Math.round(n));
+  }
+  if (/^\d+\.0+$/.test(s)) s = s.split('.')[0];
+  return s;
+}
+
 export function codigoComoTexto(valor: unknown): string {
   if (valor == null || valor === '') return '';
   if (typeof valor === 'number') {
-    return Number.isInteger(valor) ? String(valor) : String(Math.round(valor));
+    if (!Number.isFinite(valor)) return '';
+    return String(Number.isInteger(valor) ? valor : Math.round(valor));
   }
-  const texto = String(valor).trim();
-  if (/^\d+\.0+$/.test(texto)) return texto.split('.')[0];
-  return texto;
+  return normalizarCodigo(String(valor));
 }
 
 export function datasIguais(a: string | null, b: string | null): boolean {

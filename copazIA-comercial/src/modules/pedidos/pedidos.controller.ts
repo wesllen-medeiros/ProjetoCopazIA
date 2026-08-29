@@ -1,7 +1,11 @@
 import {
   BadRequestException,
+  Body,
   Controller,
+  Delete,
   Get,
+  Param,
+  ParseIntPipe,
   Post,
   Query,
   UploadedFile,
@@ -16,6 +20,7 @@ import { RequireRecursos } from '../../common/decorators/require-recursos.decora
 import { UsuarioAtual } from '../../common/decorators/usuario-atual.decorator';
 import type { UtilizadorCopazia } from '../../common/types/sessao-copazia';
 import { PedidosService } from './pedidos.service';
+import { ImportarPedidoDto } from './dto/importar-pedido.dto';
 import { ListarPedidosDto } from './dto/listar-pedidos.dto';
 
 @Controller()
@@ -33,12 +38,30 @@ export class PedidosController {
   )
   importar(
     @UploadedFile() arquivo: Express.Multer.File,
+    @Body() periodo: ImportarPedidoDto,
     @UsuarioAtual() user: UtilizadorCopazia,
   ) {
     if (arquivo && !/\.xlsx$/i.test(arquivo.originalname || '')) {
       throw new BadRequestException('Envie um arquivo .xlsx no modelo de pedidos.');
     }
-    return this.pedidos.importar(arquivo, user);
+    return this.pedidos.importar(arquivo, periodo, user);
+  }
+
+  @Post('pedidos/prever-importacao')
+  @UseInterceptors(
+    FileInterceptor('arquivo', {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  preverImportacao(
+    @UploadedFile() arquivo: Express.Multer.File,
+    @Body() periodo: ImportarPedidoDto,
+  ) {
+    if (arquivo && !/\.xlsx$/i.test(arquivo.originalname || '')) {
+      throw new BadRequestException('Envie um arquivo .xlsx no modelo de pedidos.');
+    }
+    return this.pedidos.preverImportacao(arquivo, periodo);
   }
 
   @Get('pedidos')
@@ -49,6 +72,11 @@ export class PedidosController {
   @Get('pedidos/importacoes')
   importacoes() {
     return this.pedidos.listarImportacoes();
+  }
+
+  @Delete('pedidos/importacoes/:id')
+  excluirImportacao(@Param('id', ParseIntPipe) id: number) {
+    return this.pedidos.excluirImportacao(id);
   }
 
   @Get('pedidos/competencias')

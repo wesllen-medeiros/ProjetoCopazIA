@@ -4,13 +4,11 @@ import {
   Entity,
   Index,
   PrimaryGeneratedColumn,
-  Unique,
   UpdateDateColumn,
 } from 'typeorm';
 import type { TipoPeriodo } from '../../../common/periodo';
 
 @Entity('faturamentos')
-@Unique(['codigoCliente'])
 export class Faturamento {
   @PrimaryGeneratedColumn()
   id: number;
@@ -28,6 +26,7 @@ export class Faturamento {
   @Column({ length: 16 })
   competencia: string;
 
+  /** Único junto com competencia: o mesmo cliente pode existir em anos/meses diferentes. */
   @Column({ length: 40 })
   codigoCliente: string;
 
@@ -75,6 +74,7 @@ export class Faturamento {
   @Column({ type: 'date', nullable: true })
   dataCadastroCliente: string | null;
 
+  @Index()
   @Column({ nullable: true })
   importacaoId: number | null;
 

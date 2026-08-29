@@ -4,13 +4,11 @@ import {
   Entity,
   Index,
   PrimaryGeneratedColumn,
-  Unique,
   UpdateDateColumn,
 } from 'typeorm';
 import type { TipoPeriodo } from '../../../common/periodo';
 
 @Entity('pedidos')
-@Unique(['codigoPedido'])
 export class Pedido {
   @PrimaryGeneratedColumn()
   id: number;
@@ -75,6 +73,7 @@ export class Pedido {
   @Column({ type: 'numeric', precision: 16, scale: 4, default: 0 })
   metragemTotal: string;
 
+  @Index()
   @Column({ nullable: true })
   importacaoId: number | null;
 

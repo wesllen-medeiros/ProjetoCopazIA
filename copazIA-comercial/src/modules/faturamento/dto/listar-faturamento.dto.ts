@@ -1,7 +1,7 @@
 import { IsOptional, IsString, MaxLength } from 'class-validator';
-import { PeriodoDto } from '../../../common/dto/periodo.dto';
+import { ImportarFaturamentoDto } from './importar-faturamento.dto';
 
-export class ListarFaturamentoDto extends PeriodoDto {
+export class ListarFaturamentoDto extends ImportarFaturamentoDto {
   @IsOptional()
   @IsString()
   @MaxLength(32)

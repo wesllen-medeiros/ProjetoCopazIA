@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ImportacaoPedido, ListaPedidos } from '~/types/api'
+import type { ImportacaoPedido, ListaPedidos, PrevisaoImportacaoPedido } from '~/types/api'
 import { MESES_COMPETENCIA, NAV_COMERCIAL } from '~/constants/modulos'
 
 definePageMeta({
@@ -12,6 +12,7 @@ useHead({ title: 'Pedidos — Comercial — CopazIA' })
 const { requisitarComercial } = useApi()
 const toasts = useToasts()
 const { tipoPeriodo, ano, mes, queryPeriodo } = useCompetenciaComercial('ano')
+const periodoModal = usePeriodoImportacao('intervalo')
 
 const carregando = ref(true)
 const aImportar = ref(false)
@@ -25,6 +26,11 @@ const importacoes = ref<ImportacaoPedido[]>([])
 const lista = ref<ListaPedidos | null>(null)
 const ultimaImportacao = ref<ImportacaoPedido | null>(null)
 const inputArquivo = ref<HTMLInputElement | null>(null)
+const aExcluir = ref<ImportacaoPedido | null>(null)
+const aExcluirLote = ref(false)
+const previsao = ref<PrevisaoImportacaoPedido | null>(null)
+const modalImportacaoAberto = ref(false)
+const aPrever = ref(false)
 
 const anos = computed(() => {
   const atual = new Date().getFullYear()
@@ -110,6 +116,45 @@ watch([tipoPeriodo, ano, mes], () => {
 
 onMounted(carregar)
 
+async function atualizarPrevisao() {
+  if (!arquivo.value || !modalImportacaoAberto.value || !periodoModal.intervaloValido.value) return
+  aPrever.value = true
+  try {
+    const corpo = new FormData()
+    corpo.append('arquivo', arquivo.value)
+    periodoModal.anexarFormData(corpo)
+    previsao.value = await requisitarComercial<PrevisaoImportacaoPedido>(
+      '/pedidos/prever-importacao',
+      { method: 'POST', body: corpo },
+    )
+  } catch (erro) {
+    toasts.erro(extrairMensagemErro(erro))
+  } finally {
+    aPrever.value = false
+  }
+}
+
+function fecharModalImportacao() {
+  modalImportacaoAberto.value = false
+  previsao.value = null
+}
+
+async function abrirConfirmacao() {
+  if (!arquivo.value) {
+    toasts.alerta('Anexe a planilha de pedidos.')
+    return
+  }
+  modalImportacaoAberto.value = true
+  await atualizarPrevisao()
+}
+
+watch(
+  [periodoModal.dataInicio, periodoModal.dataFim],
+  () => {
+    if (modalImportacaoAberto.value && periodoModal.intervaloValido.value) void atualizarPrevisao()
+  },
+)
+
 async function importar() {
   if (!arquivo.value) {
     toasts.alerta('Anexe a planilha de pedidos.')
@@ -119,21 +164,55 @@ async function importar() {
   try {
     const corpo = new FormData()
     corpo.append('arquivo', arquivo.value)
+    periodoModal.anexarFormData(corpo)
     const resultado = await requisitarComercial<ImportacaoPedido>('/pedidos/importar', {
       method: 'POST',
       body: corpo,
     })
     ultimaImportacao.value = resultado
     arquivo.value = null
+    fecharModalImportacao()
     if (inputArquivo.value) inputArquivo.value.value = ''
-    toasts.sucesso(
-      `Importação concluída: ${resultado.novos} novos, ${resultado.atualizados} atualizados.`,
-    )
+    const rotuloPeriodo = resultado.periodoSubstituido?.rotulo ?? resultado.rotulo
+    if (resultado.planilhaJaImportada) {
+      toasts.alerta(
+        rotuloPeriodo
+          ? `Esta planilha no período ${rotuloPeriodo} já estava no histórico. Nada foi duplicado.`
+          : 'Esta planilha (mesmo conteúdo e período) já foi importada. Nada foi duplicado.',
+      )
+    } else {
+      toasts.sucesso(
+        rotuloPeriodo
+          ? `Importação concluída: ${rotuloPeriodo} substituído (${resultado.novos} registros).`
+          : `Importação concluída: ${resultado.novos} novos, ${resultado.atualizados} atualizados, ${resultado.inalterados} inalterados.`,
+      )
+    }
     await carregar()
   } catch (erro) {
     toasts.erro(extrairMensagemErro(erro))
   } finally {
     aImportar.value = false
+  }
+}
+
+async function excluirLote() {
+  if (!aExcluir.value) return
+  aExcluirLote.value = true
+  try {
+    const resultado = await requisitarComercial<{ id: number; registrosExcluidos: number }>(
+      `/pedidos/importacoes/${aExcluir.value.id}`,
+      { method: 'DELETE' },
+    )
+    if (ultimaImportacao.value?.id === aExcluir.value.id) ultimaImportacao.value = null
+    toasts.sucesso(
+      `Lote excluído: ${resultado.registrosExcluidos} registro${resultado.registrosExcluidos === 1 ? '' : 's'} removido${resultado.registrosExcluidos === 1 ? '' : 's'}.`,
+    )
+    aExcluir.value = null
+    await carregar()
+  } catch (erro) {
+    toasts.erro(extrairMensagemErro(erro))
+  } finally {
+    aExcluirLote.value = false
   }
 }
 </script>
@@ -142,8 +221,9 @@ async function importar() {
   <ModuloPageShell titulo="Comercial" :itens="NAV_COMERCIAL">
     <h1 class="titulo-pagina">Pedidos</h1>
     <p class="subtitulo-pagina">
-      Importe a planilha de pedidos pendentes. O período de cada pedido vem da <strong>data de emissão</strong>.
-      Reimportar o mesmo código atualiza o registro, sem duplicar.
+      Importe a planilha de pedidos pendentes informando o <strong>período que ela substitui</strong>
+      ao confirmar (dia, mês ou ano). O mesmo conteúdo no mesmo período não cria lote novo.
+      Se o período estiver errado, exclua o lote no histórico e importe novamente.
     </p>
 
     <section class="painel importar">
@@ -166,10 +246,10 @@ async function importar() {
           <path d="M12 4v12" />
         </svg>
         <strong>{{ arquivo ? arquivo.name : 'Anexar planilha de pedidos' }}</strong>
-        <span>Arraste o .xlsx ou clique para escolher. O modelo é o da extração de pedidos pendentes de faturamento; a emissão define o recorte.</span>
+        <span>Arraste o .xlsx ou clique para escolher. O período é definido na confirmação da importação.</span>
       </label>
 
-      <AppButton class="botao-importar" :carregando="aImportar" :desabilitado="!arquivo" @click="importar">
+      <AppButton class="botao-importar" :carregando="aPrever" :desabilitado="!arquivo || aImportar" @click="abrirConfirmacao">
         Importar planilha
       </AppButton>
     </section>
@@ -199,18 +279,20 @@ async function importar() {
     </ul>
 
     <h2 class="secao">Histórico de importações</h2>
+    <p class="subtitulo-historico">Cada lote pode ser excluído: saem o histórico e todos os registros ainda vinculados a ele.</p>
     <div class="painel tabela-wrap">
       <p v-if="!carregando && importacoes.length === 0" class="vazio">Nenhuma planilha importada ainda.</p>
       <table v-else>
         <thead>
           <tr>
             <th>Arquivo</th>
-            <th>Emissões</th>
+            <th>Período</th>
             <th class="num">Novos</th>
             <th class="num">Atualizados</th>
             <th class="num">Inalterados</th>
-            <th class="num">Erros</th>
+            <th class="num">Vinculados</th>
             <th>Quando</th>
+            <th />
           </tr>
         </thead>
         <tbody>
@@ -220,8 +302,11 @@ async function importar() {
             <td class="num">{{ item.novos }}</td>
             <td class="num">{{ item.atualizados }}</td>
             <td class="num">{{ item.inalterados }}</td>
-            <td class="num">{{ item.erros }}</td>
+            <td class="num">{{ item.registrosVinculados ?? 0 }}</td>
             <td>{{ new Date(item.criadoEm).toLocaleString('pt-BR') }}</td>
+            <td class="acoes-lote">
+              <AppButton variante="perigo" @click="aExcluir = item">Excluir lote</AppButton>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -317,6 +402,55 @@ async function importar() {
         </tbody>
       </table>
     </div>
+
+    <AppModal :visivel="modalImportacaoAberto" titulo="Confirmar importação" @fechar="fecharModalImportacao">
+      <ImportacaoPeriodoForm
+        v-model:data-inicio="periodoModal.dataInicio"
+        v-model:data-fim="periodoModal.dataFim"
+        :intervalo-rotulo="periodoModal.intervaloRotulo"
+        :intervalo-valido="periodoModal.intervaloValido"
+        mostrar-intervalo
+        class="modal-periodo"
+      />
+      <p v-if="previsao?.planilhaJaImportada">
+        Esta planilha no período escolhido já está no histórico.
+        <strong>Nada será duplicado</strong> se confirmar.
+      </p>
+      <p v-else-if="previsao">
+        Há {{ previsao.registrosAtuais }} registro{{ previsao.registrosAtuais === 1 ? '' : 's' }} atual{{ previsao.registrosAtuais === 1 ? '' : 'is' }} nesse intervalo.
+        A planilha traz {{ previsao.linhasPlanilha }} linha{{ previsao.linhasPlanilha === 1 ? '' : 's' }} válida{{ previsao.linhasPlanilha === 1 ? '' : 's' }}.
+      </p>
+      <p v-if="previsao && previsao.linhasForaPeriodo > 0" class="aviso-erros">
+        {{ previsao.linhasForaPeriodo }} linha{{ previsao.linhasForaPeriodo === 1 ? '' : 's' }}
+        t{{ previsao.linhasForaPeriodo === 1 ? 'em' : 'êm' }} emissão fora do período escolhido (serão gravadas mesmo assim).
+      </p>
+      <p v-if="previsao && previsao.erros > 0" class="aviso-erros">
+        {{ previsao.erros }} linha{{ previsao.erros === 1 ? '' : 's' }} com erro será{{ previsao.erros === 1 ? '' : 'ão' }} ignorada{{ previsao.erros === 1 ? '' : 's' }}.
+      </p>
+      <template #acoes>
+        <AppButton
+          :carregando="aImportar"
+          :desabilitado="aPrever || !previsao || !periodoModal.intervaloValido"
+          @click="importar"
+        >
+          Substituir e importar
+        </AppButton>
+        <AppButton variante="secundario" :desabilitado="aImportar" @click="fecharModalImportacao">Cancelar</AppButton>
+      </template>
+    </AppModal>
+
+    <AppModal :visivel="Boolean(aExcluir)" titulo="Excluir lote de importação" @fechar="aExcluir = null">
+      <p>
+        Excluir <strong>{{ aExcluir?.nomeArquivo }}</strong> remove o histórico e
+        <strong>{{ aExcluir?.registrosVinculados ?? 0 }}</strong>
+        registro{{ (aExcluir?.registrosVinculados ?? 0) === 1 ? '' : 's' }} ainda vinculado{{ (aExcluir?.registrosVinculados ?? 0) === 1 ? '' : 's' }} a este lote.
+        Esta ação não pode ser desfeita.
+      </p>
+      <template #acoes>
+        <AppButton variante="perigo" :carregando="aExcluirLote" @click="excluirLote">Excluir lote</AppButton>
+        <AppButton variante="secundario" :desabilitado="aExcluirLote" @click="aExcluir = null">Cancelar</AppButton>
+      </template>
+    </AppModal>
   </ModuloPageShell>
 </template>
 
@@ -326,6 +460,22 @@ async function importar() {
   flex-direction: column;
   gap: 18px;
   margin-bottom: 24px;
+}
+
+.filtros-importacao {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+
+.modal-periodo {
+  margin-bottom: 16px;
+}
+
+.aviso-erros {
+  color: var(--warning, #b45309);
+  font-size: 13px;
 }
 
 .anexo {
@@ -425,5 +575,16 @@ td strong {
 td small {
   color: var(--muted);
   font-size: 12px;
+}
+
+.subtitulo-historico {
+  margin: -4px 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.acoes-lote {
+  text-align: right;
+  white-space: nowrap;
 }
 </style>

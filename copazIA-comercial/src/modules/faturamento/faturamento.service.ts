@@ -1,21 +1,73 @@
-import { createHash } from 'crypto';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, ILike, In, Repository } from 'typeorm';
+import { Between, ILike, Repository } from 'typeorm';
 import {
+  intervaloImportacao,
   intervaloPeriodo,
+  montarCompetencia,
+  montarCompetenciaImportacao,
   periodoDaData,
-  resumoDatas,
   rotuloCompetencia,
+  rotuloIntervaloImportacao,
 } from '../../common/periodo';
 import { arredondar, paraNumero } from '../../common/numeros';
+import {
+  contarVinculos,
+  emLotes,
+  hashCampos,
+  hashPlanilhaComPeriodo,
+  violacaoUnica,
+} from '../../common/hash-importacao';
 import type { UtilizadorCopazia } from '../../common/types/sessao-copazia';
 import { Faturamento } from './entities/faturamento.entity';
 import { ImportacaoFaturamento } from './entities/importacao-faturamento.entity';
 import { parsearPlanilhaFaturamento, type LinhaFaturamentoParseada } from './faturamento.parser';
+import type { ImportarFaturamentoDto } from './dto/importar-faturamento.dto';
 import type { ListarFaturamentoDto } from './dto/listar-faturamento.dto';
 
 const TAMANHO_MAX = 10 * 1024 * 1024;
+
+const COLUNAS_UPSERT = [
+  'tipoPeriodo',
+  'ano',
+  'mes',
+  'razaoSocial',
+  'uf',
+  'codigoCidade',
+  'cidade',
+  'quantidade',
+  'pesoLiquido',
+  'valorNota',
+  'dataUltimaCompra',
+  'codigoRamoAtividade',
+  'ramoAtividade',
+  'codigoVendedor',
+  'nomeVendedor',
+  'valorMaiorCompra',
+  'dataCadastroCliente',
+  'importacaoId',
+  'conteudoHash',
+] as const;
+
+export type PeriodoImportacaoResposta = {
+  tipoPeriodo: ImportarFaturamentoDto['tipoPeriodo'];
+  ano: number;
+  mes: number | null;
+  dia: number | null;
+  competencia: string;
+  dataInicio: string;
+  dataFim: string;
+  rotulo: string;
+};
+
+export type PrevisaoImportacaoFaturamento = {
+  periodo: PeriodoImportacaoResposta;
+  registrosAtuais: number;
+  linhasPlanilha: number;
+  linhasForaPeriodo: number;
+  erros: number;
+  planilhaJaImportada: boolean;
+};
 
 @Injectable()
 export class FaturamentoService {
@@ -26,102 +78,159 @@ export class FaturamentoService {
     private readonly importacoes: Repository<ImportacaoFaturamento>,
   ) {}
 
-  async importar(arquivo: Express.Multer.File | undefined, user: UtilizadorCopazia) {
-    if (!arquivo?.buffer?.length) {
-      throw new BadRequestException('Anexe a planilha de faturamento (.xlsx).');
-    }
-    if (arquivo.size > TAMANHO_MAX) {
-      throw new BadRequestException('O arquivo ultrapassa 10 MB.');
-    }
-    const nome = arquivo.originalname || 'faturamento.xlsx';
-    if (!/\.xlsx$/i.test(nome)) {
-      throw new BadRequestException('Envie um arquivo .xlsx no modelo de faturamento.');
-    }
+  async preverImportacao(
+    arquivo: Express.Multer.File | undefined,
+    periodo: ImportarFaturamentoDto,
+  ): Promise<PrevisaoImportacaoFaturamento> {
+    const { linhas, erros } = await this.lerPlanilha(arquivo);
+    const periodoResposta = montarPeriodoResposta(periodo);
+    const planilhaHash = calcularPlanilhaHash(linhas, periodo);
+    const { inicio, fim } = intervaloImportacao(periodo);
 
-    const { linhas, erros } = await parsearPlanilhaFaturamento(arquivo.buffer);
-    const resumo = resumoDatas(linhas.map((linha) => linha.dataUltimaCompra).filter((d): d is string => !!d));
+    const [registrosAtuais, loteExistente] = await Promise.all([
+      contarPorIntervalo(this.faturamentos, inicio, fim),
+      planilhaHash
+        ? this.importacoes.findOne({ where: { planilhaHash } })
+        : Promise.resolve(null),
+    ]);
 
-    const codigos = [...new Set(linhas.map((linha) => linha.codigoCliente))];
-    const existentes = codigos.length
-      ? await this.faturamentos.find({ where: { codigoCliente: In(codigos) } })
-      : [];
-    const porCliente = new Map<string, Faturamento>();
-    const extras: Faturamento[] = [];
-    for (const item of existentes) {
-      const atual = porCliente.get(item.codigoCliente);
-      if (!atual || item.id > atual.id) {
-        if (atual) extras.push(atual);
-        porCliente.set(item.codigoCliente, item);
-      } else {
-        extras.push(item);
-      }
-    }
-    if (extras.length) await this.faturamentos.remove(extras);
-
-    let novos = 0;
-    let atualizados = 0;
-    let inalterados = 0;
-
-    const importacao = await this.importacoes.save(
-      this.importacoes.create({
-        nomeArquivo: nome,
-        tipoPeriodo: resumo.tipoPeriodo,
-        ano: resumo.ano,
-        mes: resumo.mes,
-        competencia: resumo.competencia,
-        dataInicio: resumo.dataInicio,
-        dataFim: resumo.dataFim,
-        novos: 0,
-        atualizados: 0,
-        inalterados: 0,
-        erros: erros.length,
-        errosDetalhe: erros,
-        criadoPorUserId: user.id,
-        criadoPorNome: user.nomeUsuario ?? '',
-      }),
-    );
-
-    for (const linha of linhas) {
-      const campos = camposDaLinha(linha, importacao.id);
-      const hash = hashConteudoLinha(linha);
-      const atual = porCliente.get(linha.codigoCliente);
-
-      if (!atual) {
-        const criado = await this.faturamentos.save(
-          this.faturamentos.create({ ...campos, conteudoHash: hash }),
-        );
-        porCliente.set(linha.codigoCliente, criado);
-        novos += 1;
-        continue;
-      }
-
-      if (atual.conteudoHash === hash) {
-        atual.importacaoId = importacao.id;
-        await this.faturamentos.save(atual);
-        inalterados += 1;
-        continue;
-      }
-
-      Object.assign(atual, { ...campos, conteudoHash: hash });
-      await this.faturamentos.save(atual);
-      atualizados += 1;
-    }
-
-    importacao.novos = novos;
-    importacao.atualizados = atualizados;
-    importacao.inalterados = inalterados;
-    importacao.erros = erros.length;
-    await this.importacoes.save(importacao);
-
-    return serializarImportacao(importacao);
+    return {
+      periodo: periodoResposta,
+      registrosAtuais,
+      linhasPlanilha: linhas.length,
+      linhasForaPeriodo: contarLinhasForaPeriodo(linhas, inicio, fim),
+      erros: erros.length,
+      planilhaJaImportada: Boolean(loteExistente),
+    };
   }
 
-  listarImportacoes() {
-    return this.importacoes.find({ order: { criadoEm: 'DESC' }, take: 50 }).then((itens) => itens.map(serializarImportacao));
+  async importar(
+    arquivo: Express.Multer.File | undefined,
+    periodo: ImportarFaturamentoDto,
+    user: UtilizadorCopazia,
+  ) {
+    const nome = arquivo?.originalname || 'faturamento.xlsx';
+    const { linhas, erros } = await this.lerPlanilha(arquivo);
+    const planilhaHash = calcularPlanilhaHash(linhas, periodo);
+    const periodoResposta = montarPeriodoResposta(periodo);
+    const { inicio, fim } = intervaloImportacao(periodo);
+
+    return this.faturamentos.manager.transaction(async (em) => {
+      const fatRepo = em.getRepository(Faturamento);
+      const impRepo = em.getRepository(ImportacaoFaturamento);
+
+      if (planilhaHash) {
+        const existente = await impRepo.findOne({ where: { planilhaHash } });
+        if (existente) {
+          const totais = await contarVinculos(fatRepo, [existente.id]);
+          return serializarImportacao(
+            existente,
+            true,
+            totais.get(existente.id) ?? 0,
+            periodoResposta,
+          );
+        }
+      }
+
+      await fatRepo
+        .createQueryBuilder()
+        .delete()
+        .from(Faturamento)
+        .where(`"dataUltimaCompra" BETWEEN :inicio AND :fim`, { inicio, fim })
+        .execute();
+
+      const metadados = {
+        nomeArquivo: nome,
+        tipoPeriodo: periodo.tipoPeriodo,
+        ano: periodoResposta.ano,
+        mes: periodoResposta.mes,
+        competencia: periodoResposta.competencia,
+        dataInicio: inicio,
+        dataFim: fim,
+        erros: erros.length,
+        errosDetalhe: erros,
+        planilhaHash,
+      };
+
+      let importacao: ImportacaoFaturamento;
+      try {
+        importacao = await impRepo.save(
+          impRepo.create({
+            ...metadados,
+            novos: 0,
+            atualizados: 0,
+            inalterados: 0,
+            criadoPorUserId: user.id,
+            criadoPorNome: user.nomeUsuario ?? '',
+          }),
+        );
+      } catch (error) {
+        if (planilhaHash && violacaoUnica(error)) {
+          const existente = await impRepo.findOne({ where: { planilhaHash } });
+          if (existente) {
+            const totais = await contarVinculos(fatRepo, [existente.id]);
+            return serializarImportacao(
+              existente,
+              true,
+              totais.get(existente.id) ?? 0,
+              periodoResposta,
+            );
+          }
+        }
+        throw error;
+      }
+
+      const porChave = new Map<string, ReturnType<typeof camposDaLinha> & { conteudoHash: string }>();
+      let duplicadosNaPlanilha = 0;
+
+      for (const linha of linhas) {
+        const campos = camposDaLinha(linha, importacao.id);
+        const chave = `${campos.codigoCliente}|${campos.competencia}`;
+        if (porChave.has(chave)) {
+          duplicadosNaPlanilha += 1;
+          continue;
+        }
+        porChave.set(chave, { ...campos, conteudoHash: hashConteudoLinha(linha) });
+      }
+
+      const gravados = porChave.size;
+      await upsertFaturamentos(fatRepo, [...porChave.values()]);
+      importacao.novos = gravados;
+      importacao.atualizados = 0;
+      importacao.inalterados = duplicadosNaPlanilha;
+      importacao.erros = erros.length;
+      await impRepo.save(importacao);
+
+      return serializarImportacao(importacao, false, gravados, periodoResposta);
+    });
+  }
+
+  async listarImportacoes() {
+    const itens = await this.importacoes.find({ order: { criadoEm: 'DESC' }, take: 50 });
+    const totais = await contarVinculos(this.faturamentos, itens.map((item) => item.id));
+    return itens.map((item) => serializarImportacao(item, false, totais.get(item.id) ?? 0));
+  }
+
+  async excluirImportacao(id: number) {
+    return this.faturamentos.manager.transaction(async (em) => {
+      const impRepo = em.getRepository(ImportacaoFaturamento);
+      const fatRepo = em.getRepository(Faturamento);
+      const importacao = await impRepo.findOne({ where: { id } });
+      if (!importacao) {
+        throw new NotFoundException('Importação não encontrada.');
+      }
+      const apagados = await fatRepo.delete({ importacaoId: id });
+      await impRepo.remove(importacao);
+      return {
+        id,
+        nomeArquivo: importacao.nomeArquivo,
+        registrosExcluidos: apagados.affected ?? 0,
+      };
+    });
   }
 
   async listar(dto: ListarFaturamentoDto) {
-    const { inicio, fim } = intervaloPeriodo(dto.tipoPeriodo, dto.ano, dto.mes);
+    const { inicio, fim } = intervaloPeriodo(dto.tipoPeriodo, dto.ano, dto.mes, dto.dia);
     const where: Record<string, unknown> = {
       dataUltimaCompra: Between(inicio, fim),
     };
@@ -140,7 +249,17 @@ export class FaturamentoService {
 
     return {
       competencia: montarRotuloLista(dto),
-      rotulo: rotuloCompetencia(dto.tipoPeriodo, dto.ano, dto.mes),
+      rotulo: rotuloImportacao({
+        tipoPeriodo: dto.tipoPeriodo,
+        ano: dto.ano,
+        mes: dto.mes ?? null,
+        dataInicio: dto.tipoPeriodo === 'intervalo'
+          ? inicio
+          : dto.tipoPeriodo === 'dia'
+            ? montarCompetencia('dia', dto.ano, dto.mes, dto.dia)
+            : null,
+        dataFim: dto.tipoPeriodo === 'intervalo' ? fim : null,
+      }),
       inicio,
       fim,
       total: itens.length,
@@ -172,17 +291,101 @@ export class FaturamentoService {
       rotulo: rotuloCompetencia('mes', Number(linha.ano), Number(linha.mes)),
     }));
   }
+
+  private async lerPlanilha(arquivo: Express.Multer.File | undefined) {
+    if (!arquivo?.buffer?.length) {
+      throw new BadRequestException('Anexe a planilha de faturamento (.xlsx).');
+    }
+    if (arquivo.size > TAMANHO_MAX) {
+      throw new BadRequestException('O arquivo ultrapassa 10 MB.');
+    }
+    const nome = arquivo.originalname || 'faturamento.xlsx';
+    if (!/\.xlsx$/i.test(nome)) {
+      throw new BadRequestException('Envie um arquivo .xlsx no modelo de faturamento.');
+    }
+
+    const { linhas, erros } = await parsearPlanilhaFaturamento(arquivo.buffer);
+    return { linhas, erros };
+  }
 }
 
 function montarRotuloLista(dto: ListarFaturamentoDto): string {
-  return dto.tipoPeriodo === 'ano'
-    ? String(dto.ano)
-    : `${dto.ano}-${String(dto.mes).padStart(2, '0')}`;
+  if (dto.tipoPeriodo === 'ano') return String(dto.ano);
+  if (dto.tipoPeriodo === 'dia') {
+    return montarCompetencia('dia', dto.ano, dto.mes, dto.dia);
+  }
+  return `${dto.ano}-${String(dto.mes).padStart(2, '0')}`;
+}
+
+function chavePeriodoImportacao(periodo: ImportarFaturamentoDto): string {
+  if (periodo.tipoPeriodo === 'intervalo') {
+    return hashCampos([periodo.tipoPeriodo, periodo.dataInicio ?? '', periodo.dataFim ?? '']);
+  }
+  return hashCampos([
+    periodo.tipoPeriodo,
+    periodo.ano,
+    periodo.tipoPeriodo !== 'ano' ? (periodo.mes ?? '') : '',
+    periodo.tipoPeriodo === 'dia' ? (periodo.dia ?? '') : '',
+  ]);
+}
+
+function calcularPlanilhaHash(linhas: LinhaFaturamentoParseada[], periodo: ImportarFaturamentoDto): string {
+  if (!linhas.length) return '';
+  return hashPlanilhaComPeriodo(linhas.map(hashConteudoLinha), chavePeriodoImportacao(periodo));
+}
+
+function montarPeriodoResposta(periodo: ImportarFaturamentoDto): PeriodoImportacaoResposta {
+  const { inicio, fim } = intervaloImportacao(periodo);
+  const competencia = montarCompetenciaImportacao(periodo, { inicio, fim });
+  const anoReferencia =
+    periodo.tipoPeriodo === 'intervalo'
+      ? Number(fim.slice(0, 4))
+      : periodo.ano!;
+  return {
+    tipoPeriodo: periodo.tipoPeriodo,
+    ano: anoReferencia,
+    mes: periodo.tipoPeriodo === 'intervalo' || periodo.tipoPeriodo === 'ano' ? null : (periodo.mes ?? null),
+    dia: periodo.tipoPeriodo === 'dia' ? (periodo.dia ?? null) : null,
+    competencia,
+    dataInicio: inicio,
+    dataFim: fim,
+    rotulo: rotuloImportacao({
+      tipoPeriodo: periodo.tipoPeriodo,
+      ano: anoReferencia,
+      mes: periodo.mes ?? null,
+      dataInicio: inicio,
+      dataFim: fim,
+    }),
+  };
+}
+
+function rotuloImportacao(
+  item: Pick<ImportacaoFaturamento, 'tipoPeriodo' | 'ano' | 'mes' | 'dataInicio' | 'dataFim'>,
+): string {
+  if (item.tipoPeriodo === 'intervalo' && item.dataInicio && item.dataFim) {
+    return rotuloIntervaloImportacao(item.dataInicio, item.dataFim);
+  }
+  if (item.tipoPeriodo === 'dia' && item.dataInicio) {
+    const dia = Number(item.dataInicio.slice(8, 10));
+    const mes = Number(item.dataInicio.slice(5, 7));
+    return rotuloCompetencia('dia', item.ano, mes, dia);
+  }
+  return rotuloCompetencia(item.tipoPeriodo, item.ano, item.mes);
+}
+
+function contarLinhasForaPeriodo(
+  linhas: LinhaFaturamentoParseada[],
+  inicio: string,
+  fim: string,
+): number {
+  return linhas.filter(
+    (linha) => linha.dataUltimaCompra && (linha.dataUltimaCompra < inicio || linha.dataUltimaCompra > fim),
+  ).length;
 }
 
 /** Hash canônico dos campos de negócio (SHA-256 hex). */
 export function hashConteudoLinha(linha: LinhaFaturamentoParseada): string {
-  const payload = [
+  return hashCampos([
     linha.codigoCliente,
     linha.razaoSocial,
     linha.uf,
@@ -198,8 +401,34 @@ export function hashConteudoLinha(linha: LinhaFaturamentoParseada): string {
     linha.nomeVendedor,
     arredondar(linha.valorMaiorCompra, 2),
     linha.dataCadastroCliente ?? '',
-  ].join('\u001f');
-  return createHash('sha256').update(payload, 'utf8').digest('hex');
+  ]);
+}
+
+async function contarPorIntervalo(
+  repo: Repository<Faturamento>,
+  inicio: string,
+  fim: string,
+): Promise<number> {
+  return repo
+    .createQueryBuilder('f')
+    .where(`f."dataUltimaCompra" BETWEEN :inicio AND :fim`, { inicio, fim })
+    .getCount();
+}
+
+async function upsertFaturamentos(
+  repo: Repository<Faturamento>,
+  itens: Array<ReturnType<typeof camposDaLinha> & { conteudoHash: string }>,
+) {
+  if (!itens.length) return;
+  for (const lote of emLotes(itens, 100)) {
+    await repo
+      .createQueryBuilder()
+      .insert()
+      .into(Faturamento)
+      .values(lote)
+      .orUpdate([...COLUNAS_UPSERT], ['codigoCliente', 'competencia'])
+      .execute();
+  }
 }
 
 function camposDaLinha(linha: LinhaFaturamentoParseada, importacaoId: number) {
@@ -228,10 +457,12 @@ function camposDaLinha(linha: LinhaFaturamentoParseada, importacaoId: number) {
   };
 }
 
-function serializarImportacao(item: ImportacaoFaturamento) {
-  const resumo = resumoDatas(
-    [item.dataInicio, item.dataFim].filter((d): d is string => !!d),
-  );
+function serializarImportacao(
+  item: ImportacaoFaturamento,
+  planilhaJaImportada = false,
+  registrosVinculados = 0,
+  periodoSubstituido?: PeriodoImportacaoResposta,
+) {
   return {
     id: item.id,
     nomeArquivo: item.nomeArquivo,
@@ -241,9 +472,7 @@ function serializarImportacao(item: ImportacaoFaturamento) {
     competencia: item.competencia,
     dataInicio: item.dataInicio,
     dataFim: item.dataFim,
-    rotulo: resumo.rotulo === 'Sem data de última compra'
-      ? rotuloCompetencia(item.tipoPeriodo, item.ano, item.mes)
-      : resumo.rotulo,
+    rotulo: rotuloImportacao(item),
     novos: item.novos,
     atualizados: item.atualizados,
     inalterados: item.inalterados,
@@ -251,6 +480,9 @@ function serializarImportacao(item: ImportacaoFaturamento) {
     errosDetalhe: item.errosDetalhe ?? [],
     criadoPorNome: item.criadoPorNome,
     criadoEm: item.criadoEm,
+    planilhaJaImportada,
+    registrosVinculados,
+    periodoSubstituido,
   };
 }
 

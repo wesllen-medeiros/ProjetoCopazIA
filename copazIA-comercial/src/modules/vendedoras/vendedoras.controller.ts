@@ -20,6 +20,7 @@ import { PeriodoDto } from '../../common/dto/periodo.dto';
 import { VendedorasService } from './vendedoras.service';
 import { AtualizarVendedoraDto, CriarVendedoraDto } from './dto/vendedora.dto';
 import { SalvarMetasDto } from './dto/salvar-metas.dto';
+import { AnoMetaFaturamentoDto, SalvarMetasFaturamentoMensaisDto } from './dto/meta-faturamento.dto';
 
 @Controller()
 @UseGuards(SessaoCopaziaGuard, RecursosGuard)
@@ -60,5 +61,15 @@ export class VendedorasController {
   @Put('metas')
   salvarMetas(@Body() body: SalvarMetasDto) {
     return this.vendedoras.salvarMetas(body);
+  }
+
+  @Get('metas-faturamento')
+  listarMetaFaturamento(@Query() query: AnoMetaFaturamentoDto) {
+    return this.vendedoras.listarMetasFaturamentoMensais(query.ano);
+  }
+
+  @Put('metas-faturamento')
+  salvarMetaFaturamento(@Body() body: SalvarMetasFaturamentoMensaisDto) {
+    return this.vendedoras.salvarMetasFaturamentoMensais(body);
   }
 }

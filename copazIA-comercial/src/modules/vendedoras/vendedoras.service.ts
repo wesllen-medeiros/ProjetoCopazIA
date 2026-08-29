@@ -9,8 +9,10 @@ import { montarCompetencia, rotuloCompetencia } from '../../common/periodo';
 import { paraNumero } from '../../common/numeros';
 import { Vendedora } from './entities/vendedora.entity';
 import { MetaVendedora } from './entities/meta-vendedora.entity';
+import { MetaFaturamento } from './entities/meta-faturamento.entity';
 import { AtualizarVendedoraDto, CriarVendedoraDto } from './dto/vendedora.dto';
 import { SalvarMetasDto } from './dto/salvar-metas.dto';
+import { SalvarMetasFaturamentoMensaisDto } from './dto/meta-faturamento.dto';
 
 @Injectable()
 export class VendedorasService {
@@ -19,6 +21,8 @@ export class VendedorasService {
     private readonly vendedoras: Repository<Vendedora>,
     @InjectRepository(MetaVendedora)
     private readonly metas: Repository<MetaVendedora>,
+    @InjectRepository(MetaFaturamento)
+    private readonly metasFaturamento: Repository<MetaFaturamento>,
   ) {}
 
   listar() {
@@ -111,6 +115,45 @@ export class VendedorasService {
       await this.metas.save(meta);
     }
     return this.listarMetas(dto);
+  }
+
+  async listarMetasFaturamentoMensais(ano: number) {
+    const metas = await this.metasFaturamento.find({
+      where: { ano },
+      order: { mes: 'ASC' },
+    });
+    const porMes = new Map(metas.map((meta) => [meta.mes, meta]));
+    const itens = Array.from({ length: 12 }, (_, indice) => {
+      const mes = indice + 1;
+      const meta = porMes.get(mes);
+      return {
+        mes,
+        competencia: montarCompetencia('mes', ano, mes),
+        rotulo: rotuloCompetencia('mes', ano, mes),
+        metaReais: meta ? paraNumero(meta.metaReais, 2) : 0,
+      };
+    });
+
+    return {
+      ano,
+      rotulo: rotuloCompetencia('ano', ano),
+      metaReais: itens.reduce((acc, item) => acc + item.metaReais, 0),
+      itens,
+    };
+  }
+
+  async salvarMetasFaturamentoMensais(dto: SalvarMetasFaturamentoMensaisDto) {
+    for (const item of dto.itens) {
+      if (item.mes < 1 || item.mes > 12) continue;
+      const competencia = montarCompetencia('mes', dto.ano, item.mes);
+      let meta = await this.metasFaturamento.findOne({ where: { competencia } });
+      if (!meta) {
+        meta = this.metasFaturamento.create({ competencia, ano: dto.ano, mes: item.mes });
+      }
+      meta.metaReais = String(item.metaReais ?? 0);
+      await this.metasFaturamento.save(meta);
+    }
+    return this.listarMetasFaturamentoMensais(dto.ano);
   }
 
   private async garantirCodigoLivre(codigo: string, ignorarId?: number) {

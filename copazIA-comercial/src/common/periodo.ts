@@ -1,21 +1,46 @@
 import { BadRequestException } from '@nestjs/common';
 
 export const TIPOS_PERIODO = ['mes', 'ano'] as const;
+export const TIPOS_PERIODO_IMPORTACAO = ['intervalo', 'dia', 'mes', 'ano'] as const;
 export type TipoPeriodo = (typeof TIPOS_PERIODO)[number];
+export type TipoPeriodoImportacao = (typeof TIPOS_PERIODO_IMPORTACAO)[number];
 
-export function montarCompetencia(tipoPeriodo: TipoPeriodo, ano: number, mes?: number | null): string {
+export function montarCompetencia(
+  tipoPeriodo: TipoPeriodoImportacao,
+  ano: number,
+  mes?: number | null,
+  dia?: number | null,
+): string {
   if (!Number.isInteger(ano) || ano < 2000 || ano > 2100) {
     throw new BadRequestException('Informe um ano válido.');
   }
   if (tipoPeriodo === 'ano') return String(ano);
+  if (tipoPeriodo === 'dia') {
+    if (!mes || !Number.isInteger(mes) || mes < 1 || mes > 12) {
+      throw new BadRequestException('Informe o mês da competência.');
+    }
+    if (!dia || !Number.isInteger(dia) || dia < 1 || dia > 31) {
+      throw new BadRequestException('Informe o dia da competência.');
+    }
+    return `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+  }
   if (!mes || !Number.isInteger(mes) || mes < 1 || mes > 12) {
     throw new BadRequestException('Informe o mês da competência.');
   }
   return `${ano}-${String(mes).padStart(2, '0')}`;
 }
 
-export function rotuloCompetencia(tipoPeriodo: TipoPeriodo, ano: number, mes?: number | null): string {
+export function rotuloCompetencia(
+  tipoPeriodo: TipoPeriodoImportacao,
+  ano: number,
+  mes?: number | null,
+  dia?: number | null,
+): string {
   if (tipoPeriodo === 'ano') return String(ano);
+  if (tipoPeriodo === 'dia') {
+    const competencia = montarCompetencia('dia', ano, mes, dia);
+    return dataBr(competencia);
+  }
   const nomes = [
     'Janeiro',
     'Fevereiro',
@@ -60,13 +85,88 @@ export function periodoDaData(iso: string): {
   };
 }
 
+export function validarDataIso(iso: string | null | undefined, rotulo: string): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    throw new BadRequestException(`Informe ${rotulo} válida (AAAA-MM-DD).`);
+  }
+  const [anoTexto, mesTexto, diaTexto] = iso.split('-');
+  const ano = Number(anoTexto);
+  const mes = Number(mesTexto);
+  const dia = Number(diaTexto);
+  const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  if (
+    !Number.isInteger(ano) ||
+    ano < 2000 ||
+    ano > 2100 ||
+    !Number.isInteger(mes) ||
+    mes < 1 ||
+    mes > 12 ||
+    !Number.isInteger(dia) ||
+    dia < 1 ||
+    dia > ultimo
+  ) {
+    throw new BadRequestException(`Informe ${rotulo} válida.`);
+  }
+  return iso;
+}
+
+export function intervaloImportacao(dto: {
+  tipoPeriodo: TipoPeriodoImportacao;
+  ano?: number;
+  mes?: number | null;
+  dia?: number | null;
+  dataInicio?: string | null;
+  dataFim?: string | null;
+}): { inicio: string; fim: string } {
+  if (dto.tipoPeriodo === 'intervalo') {
+    const inicio = validarDataIso(dto.dataInicio, 'a data inicial');
+    const fim = validarDataIso(dto.dataFim, 'a data final');
+    if (inicio > fim) {
+      throw new BadRequestException('A data inicial não pode ser posterior à data final.');
+    }
+    return { inicio, fim };
+  }
+  if (dto.ano == null) {
+    throw new BadRequestException('Informe um ano válido.');
+  }
+  return intervaloPeriodo(dto.tipoPeriodo, dto.ano, dto.mes, dto.dia);
+}
+
+export function montarCompetenciaImportacao(
+  dto: {
+    tipoPeriodo: TipoPeriodoImportacao;
+    ano?: number;
+    mes?: number | null;
+    dia?: number | null;
+    dataInicio?: string | null;
+    dataFim?: string | null;
+  },
+  intervalo?: { inicio: string; fim: string },
+): string {
+  if (dto.tipoPeriodo === 'intervalo') {
+    const { inicio, fim } = intervalo ?? intervaloImportacao(dto);
+    return `${inicio}_${fim}`;
+  }
+  return montarCompetencia(dto.tipoPeriodo, dto.ano!, dto.mes, dto.dia);
+}
+
+export function rotuloIntervaloImportacao(dataInicio: string, dataFim: string): string {
+  if (dataInicio === dataFim) return dataBr(dataInicio);
+  return `${dataBr(dataInicio)} a ${dataBr(dataFim)}`;
+}
+
 export function intervaloPeriodo(
-  tipoPeriodo: TipoPeriodo,
+  tipoPeriodo: TipoPeriodoImportacao,
   ano: number,
   mes?: number | null,
+  dia?: number | null,
 ): { inicio: string; fim: string } {
   if (tipoPeriodo === 'ano') {
     return { inicio: `${ano}-01-01`, fim: `${ano}-12-31` };
+  }
+  if (tipoPeriodo === 'dia') {
+    const iso = montarCompetencia('dia', ano, mes, dia);
+    return { inicio: iso, fim: iso };
   }
   const competenciaMes = mes ?? 1;
   const ultimoDia = new Date(Date.UTC(ano, competenciaMes, 0)).getUTCDate();

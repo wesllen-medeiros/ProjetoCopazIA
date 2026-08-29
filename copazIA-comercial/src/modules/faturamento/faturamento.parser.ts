@@ -148,7 +148,7 @@ export async function parsearPlanilhaFaturamento(buffer: Buffer): Promise<{
     );
   }
 
-  /** Dedup na planilha: mesmo código do cliente (última linha vence). */
+  /** Dedup na planilha: mesmo cliente + competência (última linha vence). */
   const porChave = new Map<string, LinhaFaturamentoParseada>();
   const erros: ErroParseLinha[] = [];
 
@@ -192,7 +192,10 @@ export async function parsearPlanilhaFaturamento(buffer: Buffer): Promise<{
       return;
     }
 
-    porChave.set(codigoCliente, {
+    const competencia = periodoDaData(bruto.dataUltimaCompra as string).competencia;
+    const chaveDedup = `${codigoCliente}|${competencia}`;
+
+    porChave.set(chaveDedup, {
       linha: numero,
       codigoCliente,
       razaoSocial,

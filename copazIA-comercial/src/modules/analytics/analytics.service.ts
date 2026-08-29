@@ -14,6 +14,7 @@ import { Faturamento } from '../faturamento/entities/faturamento.entity';
 import { Pedido } from '../pedidos/entities/pedido.entity';
 import { Vendedora } from '../vendedoras/entities/vendedora.entity';
 import { MetaVendedora } from '../vendedoras/entities/meta-vendedora.entity';
+import { MetaFaturamento } from '../vendedoras/entities/meta-faturamento.entity';
 
 type AgregadoPeriodo = {
   faturamento: number;
@@ -69,6 +70,8 @@ export class AnalyticsService {
     private readonly vendedoras: Repository<Vendedora>,
     @InjectRepository(MetaVendedora)
     private readonly metas: Repository<MetaVendedora>,
+    @InjectRepository(MetaFaturamento)
+    private readonly metasFaturamento: Repository<MetaFaturamento>,
   ) {}
 
   async visaoGeral(dto: PeriodoDto) {
@@ -79,14 +82,21 @@ export class AnalyticsService {
     const serieAnterior =
       dto.tipoPeriodo === 'ano' ? mesesDaSerie('ano', dto.ano - 1) : [];
 
-    const [atual, previo, mensal, mensalAnterior] = await Promise.all([
+    const [atual, previo, mensal, mensalAnterior, metasPorCompetencia] = await Promise.all([
       this.agregarPeriodo(inicio, fim),
       this.agregarPeriodo(intervaloAnterior.inicio, intervaloAnterior.fim),
       this.agregarPorMes(serie[0].competencia + '-01', fim),
       serieAnterior.length
         ? this.agregarPorMes(`${dto.ano - 1}-01-01`, `${dto.ano - 1}-12-31`)
         : Promise.resolve([] as LinhaMensal[]),
+      this.metasFaturamentoPorCompetencias(serie.map((item) => item.competencia)),
     ]);
+
+    const metaPeriodo = dto.tipoPeriodo === 'ano'
+      ? [...metasPorCompetencia.values()].reduce((acc, valor) => acc + valor, 0)
+      : metasPorCompetencia.get(montarCompetencia(dto.tipoPeriodo, dto.ano, dto.mes)) ?? 0;
+    const percentualMetaPeriodo =
+      metaPeriodo > 0 ? arredondar(atual.faturamento / metaPeriodo, 4) : null;
 
     return {
       periodo: {
@@ -116,20 +126,28 @@ export class AnalyticsService {
           previo.clientes ? previo.caixas / previo.clientes : 0,
           1,
         ),
+        metaFaturamento: {
+          valor: arredondar(metaPeriodo, 2),
+          percentual: percentualMetaPeriodo,
+        },
       },
       evolucao: serie.map((mes) => {
         const linha = mensal.find((item) => item.competencia === mes.competencia);
         const linhaAnterior = mensalAnterior.find(
           (item) => item.competencia.slice(5) === mes.competencia.slice(5),
         );
+        const metaReais = metasPorCompetencia.get(mes.competencia) ?? 0;
+        const faturamento = linha?.faturamento ?? 0;
         return {
           competencia: mes.competencia,
           rotulo: mes.rotulo,
-          faturamento: linha?.faturamento ?? 0,
+          faturamento,
           caixas: linha?.caixas ?? 0,
           peso: linha?.peso ?? 0,
           clientes: linha?.clientes ?? 0,
           faturamentoAnterior: linhaAnterior?.faturamento ?? null,
+          metaReais,
+          percentualMeta: metaReais > 0 ? arredondar(faturamento / metaReais, 4) : null,
         };
       }),
     };
@@ -676,6 +694,19 @@ export class AnalyticsService {
       atual.metaCaixas += paraNumero(meta.metaCaixas, 2);
       atual.metaReais += paraNumero(meta.metaReais, 2);
       mapa.set(meta.vendedoraId, atual);
+    }
+    return mapa;
+  }
+
+  private async metasFaturamentoPorCompetencias(competencias: string[]) {
+    const mapa = new Map<string, number>();
+    if (!competencias.length) return mapa;
+    const metas = await this.metasFaturamento
+      .createQueryBuilder('m')
+      .where('m.competencia IN (:...competencias)', { competencias })
+      .getMany();
+    for (const meta of metas) {
+      mapa.set(meta.competencia, paraNumero(meta.metaReais, 2));
     }
     return mapa;
   }

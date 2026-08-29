@@ -94,6 +94,18 @@ export type ToastItem = {
 }
 
 export type TipoPeriodoComercial = 'mes' | 'ano'
+export type TipoPeriodoImportacao = 'intervalo' | 'dia' | 'mes' | 'ano'
+
+export type PeriodoImportacao = {
+  tipoPeriodo: TipoPeriodoImportacao
+  ano: number
+  mes: number | null
+  dia: number | null
+  competencia: string
+  dataInicio: string
+  dataFim: string
+  rotulo: string
+}
 
 export type VendedoraComercial = {
   id: number
@@ -121,10 +133,24 @@ export type MetasCompetencia = {
   itens: MetaVendedoraItem[]
 }
 
+export type MetaFaturamentoItem = {
+  mes: number
+  competencia: string
+  rotulo: string
+  metaReais: number
+}
+
+export type MetasFaturamentoMensais = {
+  ano: number
+  rotulo: string
+  metaReais: number
+  itens: MetaFaturamentoItem[]
+}
+
 export type ImportacaoFaturamento = {
   id: number
   nomeArquivo: string
-  tipoPeriodo: TipoPeriodoComercial
+  tipoPeriodo: TipoPeriodoImportacao
   ano: number
   mes: number | null
   competencia: string
@@ -138,6 +164,18 @@ export type ImportacaoFaturamento = {
   errosDetalhe: { linha: number; mensagem: string }[]
   criadoPorNome: string
   criadoEm: string
+  planilhaJaImportada?: boolean
+  registrosVinculados?: number
+  periodoSubstituido?: PeriodoImportacao
+}
+
+export type PrevisaoImportacaoFaturamento = {
+  periodo: PeriodoImportacao
+  registrosAtuais: number
+  linhasPlanilha: number
+  linhasForaPeriodo: number
+  erros: number
+  planilhaJaImportada: boolean
 }
 
 export type FaturamentoCliente = {
@@ -166,6 +204,8 @@ export type ListaFaturamento = {
   total: number
   itens: FaturamentoCliente[]
 }
+
+export type PrevisaoImportacaoPedido = PrevisaoImportacaoFaturamento
 
 export type ImportacaoPedido = ImportacaoFaturamento
 
@@ -248,6 +288,10 @@ export type AnalyticsVisaoGeral = {
     novos: AnalyticsKpiValor
     ticketMedio: AnalyticsKpiValor
     caixasPorCliente: AnalyticsKpiValor
+    metaFaturamento: {
+      valor: number
+      percentual: number | null
+    }
   }
   evolucao: {
     competencia: string
@@ -257,6 +301,8 @@ export type AnalyticsVisaoGeral = {
     peso: number
     clientes: number
     faturamentoAnterior: number | null
+    metaReais: number
+    percentualMeta: number | null
   }[]
 }
 
