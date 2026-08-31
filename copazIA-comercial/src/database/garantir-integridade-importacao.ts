@@ -25,10 +25,25 @@ function col(meta: EntityMetadata, property: string): string {
  * a importação substitui o(s) ano(s) da planilha. Hash da planilha impede lote fantasma.
  */
 export async function garantirIntegridadeImportacao(dataSource: DataSource): Promise<void> {
+  await alargarTipoPeriodoImportacao(dataSource, ImportacaoFaturamento);
+  await alargarTipoPeriodoImportacao(dataSource, ImportacaoPedido);
   await normalizarEDeduplicar(dataSource, Pedido, 'codigoPedido');
   await indiceFaturamentoPorClienteCompetencia(dataSource);
   await indiceHashPlanilha(dataSource, ImportacaoPedido);
   await indiceHashPlanilha(dataSource, ImportacaoFaturamento);
+}
+
+/** `intervalo` tem 9 caracteres; a coluna antiga era varchar(8) e estourava no INSERT. */
+async function alargarTipoPeriodoImportacao(
+  dataSource: DataSource,
+  entity: EntityTarget<ObjectLiteral>,
+): Promise<void> {
+  const meta = dataSource.getMetadata(entity);
+  const column = meta.columns.find((c) => c.propertyName === 'tipoPeriodo');
+  if (!column) return;
+  await dataSource.query(
+    `ALTER TABLE ${tabela(meta)} ALTER COLUMN ${q(column.databaseName)} TYPE character varying(16)`,
+  );
 }
 
 async function normalizarEDeduplicar(

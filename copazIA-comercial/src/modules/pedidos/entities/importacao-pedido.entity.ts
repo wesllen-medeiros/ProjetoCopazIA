@@ -14,7 +14,7 @@ export class ImportacaoPedido {
   @Column({ length: 255 })
   nomeArquivo: string;
 
-  @Column({ length: 8 })
+  @Column({ length: 16 })
   tipoPeriodo: TipoPeriodoImportacao;
 
   @Column()
